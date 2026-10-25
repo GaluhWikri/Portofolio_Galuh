@@ -157,7 +157,10 @@ export async function uploadImage(formData: FormData) {
 
 // ---------------------------------------------------------------- CV (create / replace / delete)
 
-export const CV_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+// Catatan: file 'use server' hanya boleh mengekspor async function — makanya
+// CV_MAX_BYTES di bawah TIDAK di-export (export const akan menggagalkan build
+// dengan error: A "use server" file can only export async functions).
+const CV_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 const CV_TYPES: Record<string, string> = {
     pdf: 'application/pdf',
     doc: 'application/msword',
