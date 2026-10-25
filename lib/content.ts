@@ -5,6 +5,9 @@
 import { createClient } from '@supabase/supabase-js';
 import fs from 'fs/promises';
 import path from 'path';
+import { EMPTY_CV, normalizeCv, type CvDoc } from './cv';
+
+export { DEFAULT_CV_URL, cvHref, normalizeCv, type CvDoc } from './cv';
 
 const BUCKET = 'portofolio';
 const DOC = 'content/profile.json';
@@ -16,6 +19,12 @@ export interface Experience {
     description: string;
 }
 
+// CV yang bisa diganti-ganti dari /dashboard. `url` boleh:
+//   - kosong        -> pakai file default di public/ (DEFAULT_CV_URL)
+//   - "/..."        -> file statis di folder public
+//   - "https://..." -> hasil upload ke Supabase Storage
+// (Tipe CvDoc + helper-nya ada di lib/cv.ts supaya bisa dipakai komponen klien.)
+
 export interface ProfileDoc {
     aboutMe: string;
     education: { university: string; major: string; period: string };
@@ -23,6 +32,7 @@ export interface ProfileDoc {
     contact: { location: string; email: string; phone: string };
     socials: { github: string; linkedin: string; instagram: string };
     softSkills: string[];
+    cv: CvDoc;
 }
 
 // Nilai default = isi yang sebelumnya hardcode di ClientHomePage.
@@ -42,6 +52,7 @@ export const DEFAULT_PROFILE: ProfileDoc = {
         'Innovation', 'Leadership', 'Motivation', 'Organization', 'Planning',
         'Project Management', 'Teamwork',
     ],
+    cv: EMPTY_CV,
 };
 
 // Service role: hanya boleh dipakai di server (route/action). Jangan diimpor komponen klien.
@@ -59,11 +70,14 @@ export async function readProfile(): Promise<ProfileDoc> {
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
     try {
-        const res = await fetch(url, {
-            headers: { apikey: key, Authorization: `Bearer ${key}` },
-            cache: 'no-store',
-        });
-        if (res.ok) return { ...DEFAULT_PROFILE, ...(await res.json()) };
+        const authHeaders: Record<string, string> = {};
+        authHeaders.apikey = key;
+        authHeaders.Authorization = `Bearer ${key}`;
+        const res = await fetch(url, { headers: authHeaders, cache: 'no-store' });
+        if (res.ok) {
+            const doc = await res.json();
+            return { ...DEFAULT_PROFILE, ...doc, cv: normalizeCv(doc.cv) };
+        }
     } catch (error) {
         console.error('Gagal baca profile.json:', error);
     }
@@ -71,7 +85,13 @@ export async function readProfile(): Promise<ProfileDoc> {
     // Belum pernah disimpan dari dashboard → pakai data.json (perilaku lama).
     try {
         const local = JSON.parse(await fs.readFile(path.join(process.cwd(), 'data.json'), 'utf-8'));
-        return { ...DEFAULT_PROFILE, aboutMe: local.aboutMe, education: local.education, experience: local.experience };
+        return {
+            ...DEFAULT_PROFILE,
+            aboutMe: local.aboutMe,
+            education: local.education,
+            experience: local.experience,
+            cv: normalizeCv(local.cv),
+        };
     } catch {
         return DEFAULT_PROFILE;
     }

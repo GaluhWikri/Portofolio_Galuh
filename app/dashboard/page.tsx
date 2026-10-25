@@ -7,12 +7,13 @@
 // Tampilan mengikuti tema portofolio (neo-brutalism: putih, border 3px hitam, shadow offset keras).
 
 import { useEffect, useRef, useState } from 'react';
-import type { Experience, ProfileDoc } from '@/lib/content';
+import { DEFAULT_CV_URL, cvHref, isUploadedCv, normalizeCv } from '@/lib/cv';
+import type { ProfileDoc } from '@/lib/content';
 import type { Project, Skill } from '@/lib/supabase';
-import { loadAll, saveAll, uploadImage } from './actions';
+import { deleteCv, loadAll, saveAll, uploadCv, uploadImage } from './actions';
 import { logout } from '../login/actions';
 
-type Tab = 'about' | 'education' | 'experience' | 'contact' | 'softskills' | 'skills' | 'projects';
+type Tab = 'about' | 'education' | 'experience' | 'contact' | 'softskills' | 'skills' | 'projects' | 'cv';
 
 // Baris yang belum disimpan belum punya id.
 type Draft<T> = Omit<T, 'id'> & { id?: number };
@@ -27,6 +28,7 @@ const TABS: { id: Tab; label: string }[] = [
     { id: 'softskills', label: 'Soft Skills' },
     { id: 'skills', label: 'Skills & Tools' },
     { id: 'projects', label: 'Projects' },
+    { id: 'cv', label: 'CV / Resume' },
 ];
 
 // Token tema portofolio (lihat app/globals.css): hitam #0A0A0A, border 3px, shadow offset tanpa blur.
@@ -140,6 +142,44 @@ export default function Dashboard() {
         fd.set('file', file);
         fd.set('folder', folder);
         return uploadImage(fd);
+    };
+
+    // Ganti CV: file langsung di-upload ke Storage, hasilnya dipasang ke profile (masih perlu "Simpan").
+    const gantiCv = async (file: File) => {
+        if (!profile) return;
+        setBusy(true);
+        setStatus(null);
+        try {
+            const fd = new FormData();
+            fd.set('file', file);
+            fd.set('label', profile.cv?.label || '');
+            fd.set('oldUrl', cvHref(profile.cv));
+            const cv = await uploadCv(fd);
+            setP({ cv });
+            setStatus({ ok: true, text: 'CV ter-upload. Klik "Simpan" (Ctrl+S) supaya tampil di portofolio.' });
+        } catch (e: any) {
+            setStatus({ ok: false, text: e.message });
+        } finally {
+            setBusy(false);
+            setTimeout(() => setStatus(null), 8000);
+        }
+    };
+
+    // Hapus CV hasil upload -> kembali ke file default di repo.
+    const hapusCv = async () => {
+        if (!profile) return;
+        setBusy(true);
+        setStatus(null);
+        try {
+            await deleteCv(cvHref(profile.cv));
+            setP({ cv: { ...normalizeCv(profile.cv), url: '', originalName: '', updatedAt: '' } });
+            setStatus({ ok: true, text: 'File CV dihapus. Portofolio kembali memakai CV default.' });
+        } catch (e: any) {
+            setStatus({ ok: false, text: e.message });
+        } finally {
+            setBusy(false);
+            setTimeout(() => setStatus(null), 8000);
+        }
     };
 
     const save = async () => {
@@ -504,6 +544,92 @@ export default function Dashboard() {
                             ))}
                         </>
                     )}
+                    {tab === 'cv' && (() => {
+                        const cv = normalizeCv(profile.cv);
+                        const href = cvHref(cv);
+                        const isUploaded = isUploadedCv(cv);
+                        const isPdf = (cv.originalName || href).toLowerCase().includes('.pdf');
+                        return (
+                            <div className="grid max-w-5xl gap-6 lg:grid-cols-[1fr_1.1fr]">
+                                <div className={`${box} space-y-4 p-5`}>
+                                    <h2 className="border-b-2 border-black pb-2 text-sm font-black uppercase tracking-[0.1em]">CV yang tampil sekarang</h2>
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className={`border-2 border-black px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] ${isUploaded ? 'bg-black text-white' : 'bg-white text-black'}`}>
+                                            {isUploaded ? 'Upload dari dashboard' : 'Default (folder public)'}
+                                        </span>
+                                        {isUploaded && (
+                                            <span className="border-2 border-black px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-gray-500">
+                                                {cv.updatedAt ? new Date(cv.updatedAt).toLocaleString('id-ID') : 'baru di-upload'}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <label className={lab}>Nama file</label>
+                                        <p className="break-all border-2 border-black bg-gray-50 px-3 py-2.5 text-xs font-bold">
+                                            {cv.originalName || href.split('/').pop()}
+                                        </p>
+                                    </div>
+
+                                    <div>
+                                        <label className={lab}>Link yang dipakai tombol Download CV</label>
+                                        <input className={input} value={href} readOnly onFocus={(e) => e.currentTarget.select()} />
+                                    </div>
+
+                                    <div>
+                                        <label className={lab}>Judul di modal (boleh dikosongkan)</label>
+                                        <input className={input} value={cv.label} placeholder="Curriculum Vitae"
+                                            onChange={(e) => setP({ cv: { ...cv, label: e.target.value } })} />
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-2 border-t-2 border-black pt-4">
+                                        <label className={`${blackBtn} cursor-pointer ${busy ? 'pointer-events-none opacity-30' : ''}`}>
+                                            {isUploaded ? 'Ganti CV' : 'Upload CV'}
+                                            <input type="file" accept=".pdf,.doc,.docx,application/pdf" className="hidden" onChange={(e) => {
+                                                const f = e.target.files?.[0];
+                                                e.target.value = ''; // biar file yang sama bisa dipilih lagi
+                                                if (f) gantiCv(f);
+                                            }} />
+                                        </label>
+                                        <a href={href} target="_blank" rel="noopener noreferrer" className={whiteBtn}>
+                                            Buka ↗
+                                        </a>
+                                        <a href={href} download className={whiteBtn}>Download</a>
+                                        {isUploaded && (
+                                            <button type="button" disabled={busy} onClick={hapusCv}
+                                                className="border-2 border-red-600 bg-white px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] text-red-600 transition-all hover:-translate-x-[2px] hover:-translate-y-[2px] hover:bg-red-600 hover:text-white hover:shadow-[4px_4px_0_0_#0A0A0A] disabled:opacity-30">
+                                                Hapus CV
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <p className="border-t-2 border-dashed border-black pt-3 text-[10px] leading-relaxed text-gray-500">
+                                        Format <b>PDF / DOC / DOCX</b>, maks <b>10 MB</b>. Setelah upload, jangan lupa klik
+                                        <b> Simpan (Ctrl+S)</b> di kanan atas. Kalau CV dihapus, portofolio otomatis balik
+                                        memakai <b>{DEFAULT_CV_URL}</b>.
+                                    </p>
+                                </div>
+
+                                <div className={`${box} flex min-h-[520px] flex-col p-5`}>
+                                    <h2 className="mb-3 border-b-2 border-black pb-2 text-sm font-black uppercase tracking-[0.1em]">Pratinjau</h2>
+                                    {isPdf ? (
+                                        <iframe src={`${href}#toolbar=1&view=FitH`} title="Pratinjau CV" className="min-h-[440px] w-full flex-1 border-2 border-black" />
+                                    ) : (
+                                        <div className="grid flex-1 place-items-center border-2 border-dashed border-black p-6 text-center">
+                                            <div>
+                                                <p className="text-4xl">📄</p>
+                                                <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.1em]">Pratinjau hanya untuk PDF</p>
+                                                <p className="mt-2 text-[10px] text-gray-500">
+                                                    File .doc/.docx tetap bisa dibuka & di-download lewat tombol di sebelah.
+                                                </p>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })()}
                 </div>
             </main>
 

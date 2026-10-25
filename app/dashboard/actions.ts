@@ -154,3 +154,62 @@ export async function uploadImage(formData: FormData) {
 
     return sb.storage.from(BUCKET).getPublicUrl(key).data.publicUrl;
 }
+
+// ---------------------------------------------------------------- CV (create / replace / delete)
+
+export const CV_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+const CV_TYPES: Record<string, string> = {
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+
+/**
+ * Upload CV baru ke Storage, kembalikan data `cv` yang siap dipasang ke profile lalu disimpan
+ * lewat saveAll(). File lama di Storage ikut dihapus supaya tidak menumpuk.
+ */
+export async function uploadCv(formData: FormData) {
+    const file = formData.get('file') as File | null;
+    if (!file || !file.size) throw new Error('File CV kosong.');
+    if (file.size > CV_MAX_BYTES) throw new Error('File CV terlalu besar (maks 10 MB).');
+
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (!CV_TYPES[ext]) throw new Error('Format CV harus PDF, DOC, atau DOCX.');
+
+    const sb = adminClient();
+    const key = `cv/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    const { error } = await sb.storage.from(BUCKET).upload(key, file, {
+        contentType: file.type || CV_TYPES[ext],
+        cacheControl: '3600', // jangan cache lama-lama: file CV suka diganti
+    });
+    if (error) throw new Error(`Gagal upload CV: ${error.message}`);
+
+    const old = (formData.get('oldUrl') as string) || '';
+    if (old && old.includes('/storage/v1/object/public/')) await removeStoredFile(old);
+
+    return {
+        url: sb.storage.from(BUCKET).getPublicUrl(key).data.publicUrl,
+        label: (formData.get('label') as string) || '',
+        originalName: file.name,
+        updatedAt: new Date().toISOString(),
+    };
+}
+
+/** Hapus file CV hasil upload dari Storage (dokumen profile-nya sendiri disimpan terpisah). */
+export async function deleteCv(url: string) {
+    if (!url || !url.includes('/storage/v1/object/public/')) return; // file default di public/ tidak bisa dihapus
+    await removeStoredFile(url);
+}
+
+async function removeStoredFile(publicUrl: string) {
+    const marker = `/storage/v1/object/public/${BUCKET}/`;
+    const at = publicUrl.indexOf(marker);
+    if (at === -1) return;
+
+    const key = decodeURIComponent(publicUrl.slice(at + marker.length).split('?')[0]);
+    if (!key) return;
+
+    const { error } = await adminClient().storage.from(BUCKET).remove([key]);
+    // Gagal hapus file lama bukan alasan menggagalkan simpan konten — cukup dicatat.
+    if (error) console.warn(`Gagal hapus file lama (${key}):`, error.message);
+}

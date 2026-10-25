@@ -9,6 +9,7 @@ import { FaGithub, FaLinkedinIn, FaInstagram, FaDribbble } from 'react-icons/fa'
 import InteractiveBackground from './components/InteractiveBackground/InteractiveBackground';
 import ClientOnly from './components/ClientOnly';
 import dynamic from 'next/dynamic';
+import { cvHref, normalizeCv, type CvDoc } from '@/lib/cv';
 
 import FloatingSkills from './components/FloatingSkills/FloatingSkills';
 import PhysicsSkills from './components/PhysicsSkills/PhysicsSkills';
@@ -200,7 +201,11 @@ export default function ClientHomePage({ data }: { data: any }) {
         instagram: 'https://www.instagram.com/galuh.wikri/',
     };
     const softSkills: string[] = data.softSkills || [];
-    const cvPath = '/assets/cv/Galuh Wikri Ramadhan_cv.pdf';
+    // CV sekarang diatur dari /dashboard (bisa diganti-ganti), bukan hardcode lagi.
+    const cv: CvDoc = normalizeCv(data.cv);
+    const cvPath = cvHref(cv);
+    const cvLabel = cv.label || 'Curriculum Vitae';
+    const cvName = cv.originalName || cvPath.split('/').pop() || 'cv.pdf';
 
     const allTools: SkillItem[] = tools || [];
     const filteredTools = useMemo(
@@ -1050,6 +1055,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                                 className="modal-content"
                                 style={{ height: '90vh' }}
                                 onClick={(e) => e.stopPropagation()}
+                                aria-label={cvLabel}
                             >
                                 <object
                                     data={cvPath}
@@ -1058,7 +1064,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                                 >
                                     <p className="text-center p-8">
                                         Unable to display PDF.{' '}
-                                        <a href={cvPath} download className="underline font-bold">
+                                        <a href={cvPath} download={cvName} className="underline font-bold">
                                             Download here
                                         </a>
                                     </p>
