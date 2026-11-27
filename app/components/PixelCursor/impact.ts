@@ -14,11 +14,22 @@ export const MIN_WAVE_SPEED = 1800;
 /** a far corner raises the speed so the front lands there within this long */
 export const WAVE_REACH_S = 0.7;
 /** most elements kicked per impact, nearest first, so a long page cannot stall the release */
-export const KICK_CAP = 150;
+export const KICK_CAP = 260;
 /** how long the kick's spring-back takes */
 export const KICK_MS = 540;
 /** cells a charging mote starts from the pointer */
 export const MOTE_FROM = 8;
+
+/** Event the release dispatches on window, so widgets with their own hover effects can react as the front passes. */
+export const SHOCKWAVE_EVENT = 'pixel-shockwave';
+
+export interface ShockwaveDetail {
+  x: number;
+  y: number;
+  charge: number;
+  /** px/s the front travels at, so a listener can time its own reaction */
+  speed: number;
+}
 
 /**
  * Charge 0..1 after holding for `heldMs`: nothing during the tap window, then

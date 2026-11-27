@@ -66,16 +66,18 @@ export default function FloatingSkills({ skills }: FloatingSkillsProps) {
     }
 
     return (
-        <div className="w-full flex items-center justify-center p-4 md:p-8">
-            {/* Organized Grid of Skills */}
-            <div className="skills-organized-grid w-full">
-                {validSkills.map((skill, index) => (
-                    <FloatingSkillIcon
-                        key={skill.name || index}
-                        skill={skill}
-                        index={index}
-                    />
-                ))}
+        <div className="floating-skills-container">
+            {/* 35 icons never fit the card: the grid scrolls, so every one stays reachable. */}
+            <div className="skills-scroll">
+                <div className="skills-organized-grid">
+                    {validSkills.map((skill, index) => (
+                        <FloatingSkillIcon
+                            key={skill.name || index}
+                            skill={skill}
+                            index={index}
+                        />
+                    ))}
+                </div>
             </div>
         </div>
     );

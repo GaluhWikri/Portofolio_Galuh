@@ -4,8 +4,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Image from 'next/image';
-import { ArrowUpRight, Download, Mail, ExternalLink, Copy, Check, MapPin, Phone, User, FolderOpen, Zap, Home, Menu, X, Briefcase, Code, Layers, Puzzle, Network, Wrench, LayoutGrid } from 'lucide-react';
-import { FaGithub, FaLinkedinIn, FaInstagram, FaDribbble } from 'react-icons/fa';
+import { ArrowUpRight, Download, Mail, ExternalLink, Check, MapPin, Phone, Menu, X, Code, Layers, Puzzle, Network, Wrench, LayoutGrid } from 'lucide-react';
 import AsciiOcean from './components/AsciiOcean/AsciiOcean';
 import ClientOnly from './components/ClientOnly';
 import dynamic from 'next/dynamic';
@@ -18,6 +17,8 @@ import RotatingText from './components/RotatingText/RotatingText';
 import AnimatedNumber from './components/AnimatedNumber/AnimatedNumber';
 import GithubContributions from './components/GithubContributions/GithubContributions';
 import PixelClick from './components/PixelCursor/PixelClick';
+import { PixelGlyph } from './components/PixelIcon/PixelIcon';
+import { NAV_GLYPHS, SOCIAL_GLYPHS } from './components/PixelIcon/glyphs';
 import PixelHeader from './components/PixelHeader/PixelHeader';
 
 // Interfaces
@@ -66,12 +67,12 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
-    { id: 'home', label: 'HOME', number: '01', icon: <Home size={18} /> },
-    { id: 'about', label: 'ABOUT ME', number: '02', icon: <User size={18} /> },
-    { id: 'experience', label: 'EXPERIENCE', number: '03', icon: <Briefcase size={18} /> },
-    { id: 'projects', label: 'PROJECTS', number: '04', icon: <FolderOpen size={18} /> },
-    { id: 'skills', label: 'SKILLS', number: '05', icon: <Zap size={18} /> },
-    { id: 'contact', label: 'CONTACT', number: '06', icon: <Mail size={18} /> },
+    { id: 'home', label: 'HOME', number: '01', icon: <PixelGlyph rows={NAV_GLYPHS.home} size={24} /> },
+    { id: 'about', label: 'ABOUT ME', number: '02', icon: <PixelGlyph rows={NAV_GLYPHS.about} size={24} /> },
+    { id: 'experience', label: 'EXPERIENCE', number: '03', icon: <PixelGlyph rows={NAV_GLYPHS.experience} size={24} /> },
+    { id: 'projects', label: 'PROJECTS', number: '04', icon: <PixelGlyph rows={NAV_GLYPHS.projects} size={24} /> },
+    { id: 'skills', label: 'SKILLS', number: '05', icon: <PixelGlyph rows={NAV_GLYPHS.skills} size={24} /> },
+    { id: 'contact', label: 'CONTACT', number: '06', icon: <PixelGlyph rows={NAV_GLYPHS.contact} size={24} /> },
 ];
 
 // Neo-Brutalism Project Card Component
@@ -165,22 +166,6 @@ const NeoProjectCard = ({
         </motion.div>
     );
 };
-
-// Skill Item Component
-const SkillItem = ({ skill }: { skill: SkillItem }) => (
-    <div className="skill-item group">
-        {skill.icon && (
-            <Image
-                src={skill.icon}
-                alt={skill.name || 'Skill'}
-                width={32}
-                height={32}
-                className="skill-icon transition-transform duration-200 group-hover:scale-110"
-            />
-        )}
-        {skill.name && <span className="skill-name">{skill.name}</span>}
-    </div>
-);
 
 export default function ClientHomePage({ data }: { data: any }) {
     const [activeSection, setActiveSection] = useState('home');
@@ -940,13 +925,13 @@ export default function ClientHomePage({ data }: { data: any }) {
 
                                             <div className="social-links-grid">
                                                 <a href={socials.github} target="_blank" rel="noopener noreferrer" className="social-link-box">
-                                                    <FaGithub size={22} />
+                                                    <PixelGlyph rows={SOCIAL_GLYPHS.github} size={24} />
                                                 </a>
                                                 <a href={socials.linkedin} target="_blank" rel="noopener noreferrer" className="social-link-box">
-                                                    <FaLinkedinIn size={22} />
+                                                    <PixelGlyph rows={SOCIAL_GLYPHS.linkedin} size={24} />
                                                 </a>
                                                 <a href={socials.instagram} target="_blank" rel="noopener noreferrer" className="social-link-box">
-                                                    <FaInstagram size={22} />
+                                                    <PixelGlyph rows={SOCIAL_GLYPHS.instagram} size={24} />
                                                 </a>
                                             </div>
                                         </div>
@@ -1084,12 +1069,12 @@ export default function ClientHomePage({ data }: { data: any }) {
                                         )}
                                         {selectedProject.github ? (
                                             <a href={selectedProject.github} target="_blank" rel="noopener noreferrer" className="neo-button neo-button-dark flex-1 justify-center py-4 text-lg">
-                                                <FaGithub size={20} />
+                                                <PixelGlyph rows={SOCIAL_GLYPHS.github} size={20} />
                                                 <span>Github Source</span>
                                             </a>
                                         ) : (
                                             <button disabled className="neo-button flex-1 justify-center py-4 text-lg bg-gray-100 text-[#5E5E5E] border-[#D4D4D4] cursor-not-allowed" title="Tambahkan link github di Supabase">
-                                                <FaGithub size={20} />
+                                                <PixelGlyph rows={SOCIAL_GLYPHS.github} size={20} />
                                                 <span>Github Source</span>
                                             </button>
                                         )}

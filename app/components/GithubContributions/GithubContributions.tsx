@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FaGithub } from 'react-icons/fa';
 import { RefreshCw } from 'lucide-react';
+import { PixelGlyph } from '../PixelIcon/PixelIcon';
+import { SOCIAL_GLYPHS } from '../PixelIcon/glyphs';
 import AnimatedNumber from '../AnimatedNumber/AnimatedNumber';
 import { HEAT_PALETTE } from '../PixelHeader/pixelField';
+import { SHOCKWAVE_EVENT, arrivalMs, type ShockwaveDetail } from '../PixelCursor/impact';
 import {
   CAL,
   WAVES,
@@ -421,10 +423,31 @@ export default function GithubContributions({
       ripple(col, row, 'click');
     };
 
+    /**
+     * The blast's front reaches the graph `delay` ms after release: the graph takes the
+     * hit as if the pointer had arrived, so the days it passes over ripple and light up
+     * while the card itself is still being thrown around it.
+     */
+    const onShockwave = (event: Event) => {
+      const detail = (event as CustomEvent<ShockwaveDetail>).detail;
+      if (!detail || reduced) return;
+      const box = svg.getBoundingClientRect();
+      const reach = arrivalMs(Math.hypot(box.left + box.width / 2 - detail.x, box.top + box.height / 2 - detail.y), detail.speed);
+      // only when the card is on screen and the front can reach it in this pass
+      if (box.bottom < 0 || box.top > window.innerHeight) return;
+      window.setTimeout(() => {
+        ripple(Math.floor(columns / 2), 3, 'sweep');
+        ripple(1, 3, 'click');
+        ripple(columns - 2, 3, 'click');
+        raf ||= requestAnimationFrame(frame);
+      }, Math.max(0, reach));
+    };
+
     svg.addEventListener('pointerenter', onEnter);
     svg.addEventListener('pointermove', onMove);
     svg.addEventListener('pointerdown', onDown);
     svg.addEventListener('pointerleave', onLeave);
+    window.addEventListener(SHOCKWAVE_EVENT, onShockwave);
 
     // one sweep as the graph scrolls into view, so it arrives with a ripple
     let observer: IntersectionObserver | null = null;
@@ -447,6 +470,7 @@ export default function GithubContributions({
       svg.removeEventListener('pointermove', onMove);
       svg.removeEventListener('pointerdown', onDown);
       svg.removeEventListener('pointerleave', onLeave);
+      window.removeEventListener(SHOCKWAVE_EVENT, onShockwave);
       layer.remove();
       for (const cell of cells) {
         cell.el.style.transform = '';
@@ -462,7 +486,9 @@ export default function GithubContributions({
         <div className="p-6 md:p-8">
           <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
             <div className="flex items-center gap-4 md:gap-5">
-              <FaGithub className="h-9 w-9 shrink-0 text-black md:h-14 md:w-14" aria-hidden="true" />
+              {/* the mark is drawn on the site's 12-cell pixel grid, like the sidebar and social icons */}
+              <PixelGlyph rows={SOCIAL_GLYPHS.github} size={36} className="shrink-0 md:hidden" />
+              <PixelGlyph rows={SOCIAL_GLYPHS.github} size={48} className="hidden shrink-0 md:block" />
               <div>
                 <p className="text-4xl font-black leading-none tracking-[-0.05em] tabular-nums md:text-[56px]">
                   <AnimatedNumber value={total} />
@@ -519,7 +545,6 @@ export default function GithubContributions({
                     role="img"
                     aria-label={`${total} contributions on GitHub in the last 12 months`}
                     viewBox={`0 0 ${width} ${height}`}
-                    data-pixel-own-click
                     className="contribution-graph block h-auto w-full min-w-[680px] touch-pan-y overflow-visible select-none"
                   >
                     {monthLabels.map((month) => (

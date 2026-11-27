@@ -8,6 +8,7 @@ import {
   IMPACT_FROM,
   KICK_CAP,
   KICK_MS,
+  SHOCKWAVE_EVENT,
   TAP_MS,
   arrivalMs,
   chargeAt,
@@ -18,18 +19,33 @@ import {
   ringRadius,
   springValue,
   waveSpeed,
+  type ShockwaveDetail,
 } from './impact';
 
 /** Text fields keep their own click behaviour (caret and selection). */
-const OWN_CLICK = 'input,textarea,select,[contenteditable],[data-pixel-own-click]';
+const OWN_CLICK = 'input,textarea,select,[contenteditable]';
 /** Clicks on these get the full-strength burst; empty page gets 60%. */
 const STRONG = 'a,button,summary,[role="button"]';
 /**
- * Content worth kicking: things a reader would call "a thing on the page", not
- * layout wrappers.
+ * Everything the blast throws. Cards, chips and images move as whole objects, and
+ * the text inside them moves too: each element animates on top of its parent's
+ * transform (composite 'add'), so a card and its heading fly apart instead of
+ * gliding as one block. That is what makes it read as an explosion rather than a
+ * page-wide slide.
  */
-const KICKABLE =
-  'h1,h2,h3,p,li,img,svg,nav a,button,.project-card,.neo-card,.stats-card,.skill-bubble,.soft-skill-tag,.social-link-box,.available-card';
+const KICKABLE = [
+  // structure
+  'section',
+  '.neo-card', '.project-card', '.stats-card', '.contact-form-card', '.contact-info-card',
+  '.social-links-card', '.available-card', '.contact-header', '.soft-skills-section',
+  '.floating-skills-container', '.skill-bubble', '.soft-skill-tag', '.social-link-box',
+  '.neo-tabs', '.neo-tab', '.nav-item-new', '.nav-name-card', '.nav-section-indicator',
+  '.contribution-graph', '.project-tag', '.neo-button', '.form-group',
+  // text
+  'h1', 'h2', 'h3', 'h4', 'p', 'li', 'dt', 'dd', 'span', 'strong', 'em', 'label',
+  // media
+  'img', 'svg', 'button', 'a', 'input', 'textarea',
+].join(',');
 /** half-size in cells of the canvas the charge motes live on */
 const REACH_CELLS = 18;
 const MOTES = 10;
@@ -295,34 +311,26 @@ interface Kickable {
   cy: number;
 }
 
-/** Visible content, outermost match only (a paragraph moves its own links with it), centred where it sits now. */
+/**
+ * Every visible piece of content, nested ones included: a heading inside a card is
+ * thrown as well as the card, so the text separates from its box. Centred where it
+ * sits now, so the throw direction is measured from the epicentre.
+ */
 function pickKickable(): Kickable[] {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const visible: HTMLElement[] = [];
+  const picked: Kickable[] = [];
 
   for (const el of document.querySelectorAll<HTMLElement>(KICKABLE)) {
     if (el.closest(OWN_CLICK)) continue;
+    // the blast's own canvases and overlays are not content
+    if (el.closest('[aria-hidden="true"]')) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4 || r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) continue;
     // a full-screen figure would drag the whole page's backdrop around
     if (r.width > vw * 0.95 && r.height > vh * 0.6) continue;
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none' || style.position === 'fixed') continue;
-    visible.push(el);
-  }
-
-  const set = new Set(visible);
-  const picked: Kickable[] = [];
-  for (const el of visible) {
-    let parent = el.parentElement;
-    let nested = false;
-    while (parent && !nested) {
-      nested = set.has(parent);
-      parent = parent.parentElement;
-    }
-    if (nested) continue;
-    const r = el.getBoundingClientRect();
     picked.push({ el, cx: r.left + r.width / 2, cy: r.top + r.height / 2 });
   }
   return picked;
@@ -468,6 +476,10 @@ function pageImpact(x: number, y: number, charge: number) {
 
   shake(impact.shake);
   if (impact.flash) flash(x, y);
+  // let widgets with their own hover states (the contribution graph) react as the front passes
+  window.dispatchEvent(
+    new CustomEvent<ShockwaveDetail>(SHOCKWAVE_EVENT, { detail: { x, y, charge, speed } }),
+  );
 }
 
 /**
