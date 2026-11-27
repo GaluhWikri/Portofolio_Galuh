@@ -45,7 +45,7 @@ const hurufTekstur = (ch: string) => {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
     const g = c.getContext('2d')!;
-    g.fillStyle = '#0A0A0A';
+    g.fillStyle = '#111111';
     g.font = 'bold 96px system-ui, -apple-system, Segoe UI, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -133,19 +133,19 @@ const SkillBadge = ({ icon, name, position, size }: { icon: string; name: string
                 {/* Bayangan Neo-Brutalism (Latar belakang hitam, sedikit offset) */}
                 <mesh position={[0.06 * size, -0.06 * size, -0.01]}>
                     <planeGeometry args={[1.5 * size, 1.5 * size]} />
-                    <meshBasicMaterial color="#0A0A0A" />
+                    <meshBasicMaterial color="#111111" toneMapped={false} />
                 </mesh>
 
                 {/* Bingkai Luar Hitam */}
                 <mesh position={[0, 0, 0]}>
                     <planeGeometry args={[1.5 * size, 1.5 * size]} />
-                    <meshBasicMaterial color="#0A0A0A" />
+                    <meshBasicMaterial color="#111111" toneMapped={false} />
                 </mesh>
 
                 {/* Latar Belakang Kartu Putih */}
                 <mesh position={[0, 0, 0.002]}>
                     <planeGeometry args={[1.4 * size, 1.4 * size]} />
-                    <meshBasicMaterial color="white" />
+                    <meshBasicMaterial color="#FFFFFF" toneMapped={false} />
                 </mesh>
 
                 {/* Gambar Ikon Skill (Sangat Tajam & Tidak Terdistorsi).
@@ -163,7 +163,7 @@ const SkillBadge = ({ icon, name, position, size }: { icon: string; name: string
                     <group position={[0, -1.1 * size, 0.02]}>
                         <mesh position={[0, 0, -0.005]}>
                             <planeGeometry args={[name.length * 0.15 + 0.4, 0.4]} />
-                            <meshBasicMaterial color="#0A0A0A" />
+                            <meshBasicMaterial color="#111111" toneMapped={false} />
                         </mesh>
                         <Text
                             fontSize={0.2}

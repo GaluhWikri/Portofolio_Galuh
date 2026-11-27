@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Image from 'next/image';
 import { ArrowUpRight, Download, Mail, ExternalLink, Copy, Check, MapPin, Phone, User, FolderOpen, Zap, Home, Menu, X, Briefcase, Code, Layers, Puzzle, Network, Wrench, LayoutGrid } from 'lucide-react';
 import { FaGithub, FaLinkedinIn, FaInstagram, FaDribbble } from 'react-icons/fa';
-import InteractiveBackground from './components/InteractiveBackground/InteractiveBackground';
+import AsciiOcean from './components/AsciiOcean/AsciiOcean';
 import ClientOnly from './components/ClientOnly';
 import dynamic from 'next/dynamic';
 import { cvHref, normalizeCv, type CvDoc } from '@/lib/cv';
@@ -14,10 +14,11 @@ import { cvHref, normalizeCv, type CvDoc } from '@/lib/cv';
 import FloatingSkills from './components/FloatingSkills/FloatingSkills';
 import PhysicsSkills from './components/PhysicsSkills/PhysicsSkills';
 import RotatingText from './components/RotatingText/RotatingText';
-import Terminal from './components/Terminal/Terminal';
 
 import AnimatedNumber from './components/AnimatedNumber/AnimatedNumber';
 import GithubContributions from './components/GithubContributions/GithubContributions';
+import PixelClick from './components/PixelCursor/PixelClick';
+import PixelHeader from './components/PixelHeader/PixelHeader';
 
 // Interfaces
 interface Project {
@@ -86,6 +87,10 @@ const NeoProjectCard = ({
 }) => {
     const [isLoaded, setIsLoaded] = useState(false);
     const [hasError, setHasError] = useState(false);
+    // /_next/image bisa gagal (500) untuk file besar atau Storage yang lambat. Percobaan
+    // pertama lewat optimizer, percobaan kedua langsung ke URL aslinya — gambar tetap tampil
+    // dan placeholder hanya muncul kalau URL-nya memang mati.
+    const [direct, setDirect] = useState(false);
     const shouldPrioritize = index < 6;
 
     return (
@@ -97,16 +102,22 @@ const NeoProjectCard = ({
             onClick={onClick}
         >
             {project.imgSrc && !hasError ? (
-                <div className="relative w-full aspect-[16/10] overflow-hidden bg-gray-100">
+                <div className="relative w-full aspect-[16/10] overflow-hidden bg-white">
                     <Image
+                        key={direct ? 'direct' : 'optimized'}
                         src={project.imgSrc}
                         alt={project.title}
                         fill
+                        unoptimized={direct}
                         sizes="(max-width: 768px) 100vw, 50vw"
                         className={`project-image object-cover transition-all duration-500 group-hover:scale-105 ${isLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-105'
                             }`}
                         onLoad={() => setIsLoaded(true)}
                         onError={() => {
+                            if (!direct) {
+                                setDirect(true);
+                                return;
+                            }
                             setHasError(true);
                             setIsLoaded(true);
                         }}
@@ -114,7 +125,7 @@ const NeoProjectCard = ({
                         loading={shouldPrioritize ? undefined : 'lazy'}
                     />
                     {!isLoaded && (
-                        <div className="absolute inset-0 bg-gray-200 animate-pulse" />
+                        <div className="absolute inset-0 bg-gray-100 animate-pulse" />
                     )}
                     {/* Hover arrow indicator */}
                     <div className="absolute top-4 right-4 opacity-0 translate-x-4 -translate-y-4 transition-all duration-300 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 z-10">
@@ -125,7 +136,7 @@ const NeoProjectCard = ({
                 </div>
             ) : (
                 // Fallback UI when image fails or is missing
-                <div className="relative w-full aspect-[16/10] overflow-hidden bg-gray-50 border-b-3 border-black flex items-center justify-center p-6">
+                <div className="relative w-full aspect-[16/10] overflow-hidden bg-white border-b-3 border-black flex items-center justify-center p-6">
                     <div className="text-center">
                         <div className="w-16 h-16 mx-auto mb-4 bg-white border-2 border-black flex items-center justify-center shadow-[4px_4px_0px_#000]">
                             <span className="text-2xl font-black">{project.title.charAt(0)}</span>
@@ -189,9 +200,6 @@ export default function ClientHomePage({ data }: { data: any }) {
 
     const contentRef = useRef<HTMLDivElement>(null);
     const sectionRefs = useRef<{ [key: string]: HTMLElement | null }>({});
-    // Refs for direct DOM scroll animation (no React state = no re-render lag)
-    const terminalWrapRef = useRef<HTMLDivElement>(null);
-    const heroTextRef = useRef<HTMLDivElement>(null);
 
     const { aboutMe, education, experience, projects, tools } = data;
     const contact = data.contact || { location: 'Bandung, Indonesia', email: 'galuhwikri05@gmail.com', phone: '+62 812 **** ****' };
@@ -213,80 +221,55 @@ export default function ClientHomePage({ data }: { data: any }) {
         [tools, skillFilter]
     );
 
-    const handlePanelScroll = (e: React.UIEvent<HTMLDivElement>) => {
-        const st = e.currentTarget.scrollTop;
-
-        // Direct DOM update for smooth 3D scroll animation of Terminal
-        const progress = Math.min(st / 300, 1);
-        if (terminalWrapRef.current) {
-            const translateY = -Math.min(st * 0.4, 80);
-            const scale = 0.82 + progress * 0.18;
-            const rotateX = Math.max(0, 15 - progress * 15);
-            
-            let opacity = 0.35;
-            if (st > 0) {
-                opacity = Math.min(1.0, 0.35 + (st / 200) * 0.65);
-            }
-            
-            terminalWrapRef.current.style.transform = `translateY(${translateY}px) scale(${scale}) rotateX(${rotateX}deg)`;
-            terminalWrapRef.current.style.opacity = String(opacity);
-            terminalWrapRef.current.style.pointerEvents = 'auto';
-        }
-
-        // Scroll spy
-        const scrollPosition = st + 200;
-        for (const item of navItems) {
-            const section = sectionRefs.current[item.id];
-            if (section) {
-                const offsetTop = section.offsetTop;
-                const offsetHeight = section.offsetHeight;
-                if (scrollPosition >= offsetTop && scrollPosition < offsetTop + offsetHeight) {
-                    setActiveSection(item.id);
-                    break;
-                }
-            }
-        }
-    };
-
-    // Also listen on native scroll event for direct DOM update & scroll spy
+    // Scroll spy. One rAF-throttled listener, so a scroll frame does not run the same
+    // maths twice nor re-render on every wheel tick: the section only changes state when
+    // it actually changes.
     useEffect(() => {
-        if (!contentRef.current) return;
-        const handleScroll = () => {
-            const st = contentRef.current!.scrollTop;
-            const progress = Math.min(st / 300, 1);
-            if (terminalWrapRef.current) {
-                const translateY = -Math.min(st * 0.4, 80);
-                const scale = 0.82 + progress * 0.18;
-                const rotateX = Math.max(0, 15 - progress * 15);
-                
-                let opacity = 0.35;
-                if (st > 0) {
-                    opacity = Math.min(1.0, 0.35 + (st / 200) * 0.65);
-                }
-                
-                terminalWrapRef.current.style.transform = `translateY(${translateY}px) scale(${scale}) rotateX(${rotateX}deg)`;
-                terminalWrapRef.current.style.opacity = String(opacity);
-                terminalWrapRef.current.style.pointerEvents = 'auto';
-            }
-
-            const scrollPosition = st + 200;
-            for (const item of navItems) {
-                const section = sectionRefs.current[item.id];
-                if (section) {
-                    const offsetTop = section.offsetTop;
-                    const offsetHeight = section.offsetHeight;
-                    if (scrollPosition >= offsetTop && scrollPosition < offsetTop + offsetHeight) {
-                        setActiveSection(item.id);
-                        break;
-                    }
-                }
-            }
-        };
         const content = contentRef.current;
-        content.addEventListener('scroll', handleScroll, { passive: true });
-        handleScroll();
+        if (!content) return;
 
-        return () => content.removeEventListener('scroll', handleScroll);
+        let frame = 0;
+        let offsets: { id: string; top: number; bottom: number }[] = [];
+
+        const measure = () => {
+            offsets = navItems.flatMap((item) => {
+                const section = sectionRefs.current[item.id];
+                if (!section) return [];
+                return [{ id: item.id, top: section.offsetTop, bottom: section.offsetTop + section.offsetHeight }];
+            });
+        };
+
+        const apply = () => {
+            frame = 0;
+            const st = content.scrollTop;
+
+            const probe = st + 200;
+            const current = offsets.find((section) => probe >= section.top && probe < section.bottom);
+            if (current) setActiveSection((previous) => (previous === current.id ? previous : current.id));
+        };
+
+        const schedule = () => {
+            if (!frame) frame = requestAnimationFrame(apply);
+        };
+
+        const wrapper = content.firstElementChild;
+        const observer = wrapper && 'ResizeObserver' in window ? new ResizeObserver(() => {
+            measure();
+            schedule();
+        }) : null;
+        if (wrapper) observer?.observe(wrapper);
+
+        measure();
+        content.addEventListener('scroll', schedule, { passive: true });
+        window.addEventListener('resize', schedule);
+        schedule();
+
+        return () => {
+            cancelAnimationFrame(frame);
+            observer?.disconnect();
+            content.removeEventListener('scroll', schedule);
+            window.removeEventListener('resize', schedule);
+        };
     }, []);
 
     // Navigation handler
@@ -333,10 +316,7 @@ export default function ClientHomePage({ data }: { data: any }) {
 
     return (
         <>
-            {/* Interactive Background */}
-            <ClientOnly>
-                <InteractiveBackground />
-            </ClientOnly>
+            <PixelClick />
 
             {/* Mobile Hamburger Button */}
             <button
@@ -452,60 +432,31 @@ export default function ClientHomePage({ data }: { data: any }) {
 
             <div className="split-layout">
                 {/* Right Content Panel */}
-                <main className="right-panel" ref={contentRef} onScroll={handlePanelScroll}>
+                <main className="right-panel" ref={contentRef}>
                     <div className="content-wrapper">
 
                         {/* Home Section */}
                         <section
                             id="home"
                             ref={(el) => { sectionRefs.current['home'] = el; }}
-                            className="section relative min-h-screen md:min-h-[140vh]"
-                            style={{ 
-                                perspective: '1200px',
+                            className="section relative min-h-screen"
+                            style={{
                                 zIndex: 1,
                                 justifyContent: 'flex-start',
                             }}
                         >
-                            {/* Background Marquee Text */}
-                            <div className="absolute inset-0 flex flex-col justify-center gap-8 opacity-[0.03] select-none pointer-events-none z-0">
-                                <div className="overflow-hidden w-full flex">
-                                    <div className="animate-marquee-left text-7xl md:text-8xl lg:text-9xl font-black uppercase whitespace-nowrap">
-                                        FRONTEND DEVELOPER • UI/UX DESIGNER • CREATIVE CODER • GALUH WIKRI • FRONTEND DEVELOPER • UI/UX DESIGNER • CREATIVE CODER • GALUH WIKRI •
-                                    </div>
-                                </div>
-                                <div className="overflow-hidden w-full flex">
-                                    <div className="animate-marquee-right text-7xl md:text-8xl lg:text-9xl font-black uppercase whitespace-nowrap">
-                                        BUILDING DIGITAL EXPERIENCES THAT MATTER • PORTFOLIO 2026 • BUILDING DIGITAL EXPERIENCES THAT MATTER • PORTFOLIO 2026 •
-                                    </div>
-                                </div>
+                            <div className="pixel-header-bleed">
+                                <PixelHeader />
                             </div>
 
-                            {/* Terminal — 3D tilt scroll animation (Hidden on mobile, visible on desktop) */}
-                            <div
-                                className="hidden md:block absolute left-0 right-0 px-5 md:px-16 pointer-events-auto"
-                                style={{
-                                    top: '75vh',
-                                    zIndex: 5,
-                                }}
-                            >
-                                <div
-                                    ref={terminalWrapRef}
-                                    className="w-full max-w-4xl"
-                                    style={{
-                                        opacity: 0.35,
-                                        transform: 'translateY(0px) scale(0.82) rotateX(15deg)',
-                                        transformOrigin: 'top center',
-                                        transformStyle: 'preserve-3d',
-                                        willChange: 'transform, opacity',
-                                    }}
-                                >
-                                    <Terminal onDownloadCv={() => setShowCv(true)} />
-                                </div>
-                            </div>
+                            {/* ASCII ocean: the hero's backdrop, faded out before the paper sections start */}
+                            <ClientOnly>
+                                <AsciiOcean />
+                            </ClientOnly>
 
-                            {/* Hero text — Vertically Centered in Viewport */}
+                            {/* Hero copy — centred in the viewport, still left aligned */}
                             <div
-                                className="relative min-h-[calc(100vh-8rem)] flex flex-col justify-center"
+                                className="relative flex min-h-screen w-full flex-col justify-center"
                                 style={{
                                     zIndex: 10,
                                 }}
@@ -516,6 +467,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                                         Galuh wikri
                                         <span className="absolute -bottom-2 left-0 w-full h-3 bg-black -z-10"></span>
                                     </span>
+                                    <span className="text-[#E5484D]">.</span>
                                 </h1>
 
                                 <div className="text-base sm:text-lg md:text-xl text-gray-600 mb-8 max-w-xl leading-relaxed flex flex-wrap items-center justify-start gap-x-2 gap-y-1">
@@ -527,6 +479,11 @@ export default function ClientHomePage({ data }: { data: any }) {
                                             staggerDuration={0}
                                             splitBy="lines"
                                             rotationInterval={2500}
+                                            animatePresenceMode="wait"
+                                            initial={{ y: '100%', opacity: 0 }}
+                                            animate={{ y: 0, opacity: 1 }}
+                                            exit={{ y: '-60%', opacity: 0 }}
+                                            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                                         />
                                     </span>
                                     <span>THAT MATTER.</span>
@@ -555,8 +512,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                         <section
                             id="about"
                             ref={(el) => { sectionRefs.current['about'] = el; }}
-                            className="section"
-                            style={{ minHeight: 'auto', paddingTop: '4rem', paddingBottom: '4rem', justifyContent: 'flex-start' }}
+                            className="section section-flow"
                         >
                             <motion.div
                                 initial={{ opacity: 0 }}
@@ -616,8 +572,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                         <section
                             id="experience"
                             ref={(el) => { sectionRefs.current['experience'] = el; }}
-                            className="section"
-                            style={{ minHeight: 'auto', paddingBottom: '4rem' }}
+                            className="section section-flow"
                         >
                             <motion.div
                                 initial={{ opacity: 0 }}
@@ -635,7 +590,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                                                         <h3 className="text-2xl font-black uppercase text-black">{exp.position}</h3>
                                                         <p className="text-xl font-bold text-gray-600 mt-1">{exp.company}</p>
                                                     </div>
-                                                    <span className="inline-block px-5 py-2 border-2 border-black bg-black text-white text-sm font-mono uppercase shadow-[4px_4px_0px_#ccc]">
+                                                    <span className="inline-block px-5 py-2 border-2 border-black bg-black text-white text-sm font-mono uppercase shadow-[4px_4px_0px_#000]">
                                                         {exp.period}
                                                     </span>
                                                 </div>
@@ -656,8 +611,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                         <section
                             id="projects"
                             ref={(el) => { sectionRefs.current['projects'] = el; }}
-                            className="section"
-                            style={{ minHeight: 'auto', paddingBottom: '4rem' }}
+                            className="section section-flow"
                         >
                             <motion.div
                                 initial={{ opacity: 0 }}
@@ -721,11 +675,14 @@ export default function ClientHomePage({ data }: { data: any }) {
                                 <h2 className="section-title">Skills & Tools</h2>
                                 
                                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch w-full">
-                                    {/* Kolom Kiri: Box Utama Globe / Grid (Span 8) */}
-                                    <div className="lg:col-span-8 flex flex-col w-full h-full">
+                                    {/* Kolom Kiri: Box Utama Globe / Grid (Span 8).
+                                        Tinggi baris ditentukan dari sini — bukan dari daftar soft
+                                        skill — supaya kanvas 3D tidak ikut memanjang (globe jadi
+                                        kecil) hanya karena soft skill-nya banyak. */}
+                                    <div className="lg:col-span-8 flex flex-col w-full lg:h-[680px]">
                                         <div className="w-full h-full bg-white border-4 border-black shadow-[8px_8px_0px_#000] overflow-hidden flex flex-col">
                                             {/* Header Bar dengan Toggle Buttons INSIDE the box */}
-                                            <div className="bg-gray-50 border-b-4 border-black p-4 flex flex-wrap justify-between items-center gap-4 select-none">
+                                            <div className="bg-white border-b-4 border-black p-4 flex flex-wrap justify-between items-center gap-4 select-none">
                                                 <span className="font-extrabold text-xs uppercase tracking-wider text-black">
                                                     SKILLS &amp; TOOLS
                                                     <span className="ml-2 font-mono text-gray-500">{filteredTools.length}/{allTools.length}</span>
@@ -797,11 +754,12 @@ export default function ClientHomePage({ data }: { data: any }) {
                                         </div>
                                     </div>
 
-                                    {/* Kolom Kanan: Soft Skills Card (Span 4) */}
-                                    <div className="lg:col-span-4 flex flex-col w-full h-full">
+                                    {/* Kolom Kanan: Soft Skills Card (Span 4) — daftar panjang
+                                        di-scroll di dalam kartu, bukan memanjangkan baris. */}
+                                    <div className="lg:col-span-4 flex flex-col w-full h-full min-h-0">
                                         <div className="w-full h-full bg-white border-4 border-black shadow-[8px_8px_0px_#000] overflow-hidden flex flex-col">
                                             {/* Header Bar matching left card */}
-                                            <div className="bg-gray-50 border-b-4 border-black p-4 flex justify-between items-center select-none">
+                                            <div className="bg-white border-b-4 border-black p-4 flex justify-between items-center select-none">
                                                 <span className="font-extrabold text-xs uppercase tracking-wider text-black">
                                                     SOFT SKILLS
                                                 </span>
@@ -811,14 +769,14 @@ export default function ClientHomePage({ data }: { data: any }) {
                                             </div>
 
                                             {/* Area Konten Grid Soft Skills */}
-                                            <div className="p-4 md:p-5 flex-1 flex flex-col justify-between">
-                                                <div className="grid grid-cols-2 gap-2 h-full content-between">
+                                            <div className="p-4 md:p-5 flex-1 min-h-0 overflow-y-auto">
+                                                <div className="grid grid-cols-2 gap-2 content-start">
                                                     {softSkills.map((skill, index) => (
                                                             <div
-                                                                key={index}
-                                                                className="w-full py-2.5 px-2 bg-white border-2 border-black shadow-[2px_2px_0px_#000] flex items-center justify-center text-center text-[10px] xl:text-[11px] font-extrabold text-black uppercase tracking-tight leading-none transition-all duration-150 hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[4px_4px_0px_#000] hover:bg-black hover:text-white cursor-default select-none whitespace-nowrap"
+                                                                key={`${skill}-${index}`}
+                                                                className="w-full min-h-[2.4rem] py-2 px-1.5 bg-white border-2 border-black shadow-[2px_2px_0px_#000] flex items-center justify-center text-center text-[10px] xl:text-[11px] font-extrabold text-black uppercase tracking-tight leading-[1.1] transition-all duration-150 hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[4px_4px_0px_#000] hover:bg-black hover:text-white cursor-default select-none"
                                                             >
-                                                                <span>{skill}</span>
+                                                                <span className="min-w-0 break-words hyphens-auto">{skill}</span>
                                                             </div>
                                                         ))}
                                                 </div>
@@ -833,8 +791,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                         <section
                             id="contact"
                             ref={(el) => { sectionRefs.current['contact'] = el; }}
-                            className="section"
-                            style={{ minHeight: 'auto' }}
+                            className="section section-flow"
                         >
                             <motion.div
                                 initial={{ opacity: 0 }}
@@ -1024,8 +981,11 @@ export default function ClientHomePage({ data }: { data: any }) {
                             handleNavigate(item.id);
                         }}
                         className={`mobile-tab ${activeSection === item.id ? 'active' : ''}`}
+                        aria-label={item.label}
+                        aria-current={activeSection === item.id ? 'true' : undefined}
                     >
-                        {item.number}
+                        <span className="mobile-tab-icon">{item.icon}</span>
+                        <span className="mobile-tab-number">{item.number}</span>
                     </a>
                 ))}
             </div>
@@ -1101,8 +1061,8 @@ export default function ClientHomePage({ data }: { data: any }) {
                                 style={{ maxHeight: '85vh', maxWidth: '800px', width: '90%' }}
                                 onClick={(e) => e.stopPropagation()}
                             >
-                                <div className="p-8 border-b-4 border-black">
-                                    <h2 className="text-4xl font-black uppercase mb-4 tracking-tight">{selectedProject.title}</h2>
+                                <div className="p-5 sm:p-8 border-b-4 border-black">
+                                    <h2 className="text-2xl sm:text-4xl font-black uppercase mb-4 tracking-tight break-words">{selectedProject.title}</h2>
                                     <div className="flex flex-wrap gap-2 mb-6">
                                         {selectedProject.tech.map((t) => (
                                             <span key={t} className="project-tag px-4 py-2 bg-gray-100 border-2 border-black font-bold text-sm uppercase shadow-[2px_2px_0px_#000]">{t}</span>
@@ -1110,8 +1070,8 @@ export default function ClientHomePage({ data }: { data: any }) {
                                     </div>
                                     
                                     {selectedProject.description && (
-                                        <div className="mb-6 p-5 bg-[#FAFAFA] border-2 border-black border-dashed">
-                                            <p className="text-black text-lg leading-relaxed font-medium">{selectedProject.description}</p>
+                                        <div className="mb-6 p-4 sm:p-5 bg-gray-100 border-2 border-black border-dashed">
+                                            <p className="text-black text-base sm:text-lg leading-relaxed font-medium">{selectedProject.description}</p>
                                         </div>
                                     )}
                                     
@@ -1128,7 +1088,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                                                 <span>Github Source</span>
                                             </a>
                                         ) : (
-                                            <button disabled className="neo-button flex-1 justify-center py-4 text-lg bg-gray-200 text-gray-500 border-gray-400 cursor-not-allowed" title="Tambahkan link github di Supabase">
+                                            <button disabled className="neo-button flex-1 justify-center py-4 text-lg bg-gray-100 text-[#5E5E5E] border-[#D4D4D4] cursor-not-allowed" title="Tambahkan link github di Supabase">
                                                 <FaGithub size={20} />
                                                 <span>Github Source</span>
                                             </button>
@@ -1136,10 +1096,10 @@ export default function ClientHomePage({ data }: { data: any }) {
                                     </div>
                                 </div>
                                 {selectedProject.imgSrc && (
-                                    <div className="relative w-full bg-gray-100 p-6 flex justify-center">
+                                    <div className="relative w-full bg-white p-3 sm:p-6 flex justify-center">
                                         <div className="w-full border-4 border-black shadow-[6px_6px_0px_#000] overflow-hidden bg-white relative">
                                             {isImageLoading && (
-                                                <div className="absolute inset-0 flex items-center justify-center bg-gray-100 z-10">
+                                                <div className="absolute inset-0 flex items-center justify-center bg-white z-10">
                                                     <div className="w-12 h-12 border-4 border-gray-300 border-t-black rounded-full animate-spin" />
                                                 </div>
                                             )}
@@ -1169,7 +1129,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                             initial={{ opacity: 0, y: 50 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: 20 }}
-                            className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 px-6 py-3 bg-black text-white border-3 border-white flex items-center gap-2 shadow-[4px_4px_0px_#fff]"
+                            className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 px-6 py-3 bg-black text-white border-3 border-white flex items-center gap-2 shadow-[4px_4px_0px_#000]"
                         >
                             <Check size={18} />
                             <span className="font-medium">Email copied!</span>

@@ -38,7 +38,7 @@ const StatItem = ({ icon, value, label, subLabel }: { icon: React.ReactNode, val
 
 const GradientStatCard = ({ children, className }: { children: React.ReactNode, className?: string }) => {
     return (
-        <div className={`relative bg-[#0C0A09] border border-[#EAEAEA]/10 rounded-2xl p-6 overflow-hidden ${className}`}>
+        <div className={`relative bg-[#111111] border border-[#E5E5E5]/10 rounded-2xl p-6 overflow-hidden ${className}`}>
             <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(circle at center, rgba(255, 255, 255, 0.05), transparent 70%)' }} />
             <div className="relative">
                 {children}

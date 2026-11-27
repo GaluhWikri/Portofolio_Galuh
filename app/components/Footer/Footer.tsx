@@ -5,7 +5,7 @@ import { FaInstagram, FaGithub, FaLinkedin } from 'react-icons/fa';
 
 const Footer = () => {
     return (
-        <footer className="w-full bg-[#0C0A09] border-t border-[#EAEAEA]/10 py-8 mt-20">
+        <footer className="w-full bg-[#111111] border-t border-[#E5E5E5]/10 py-8 mt-20">
             <div className="max-w-7xl mx-auto px-4 flex flex-col items-center justify-center gap-6">
 
                 {/* Social Links */}
@@ -40,7 +40,7 @@ const Footer = () => {
                 </div>
 
                 {/* Copyright/Credit - Minimalist */}
-                <p className="text-[#EAEAEA]/20 text-sm font-light">
+                <p className="text-[#E5E5E5]/20 text-sm font-light">
                     © {new Date().getFullYear()} Galuh Wikri. All rights reserved.
                 </p>
             </div>

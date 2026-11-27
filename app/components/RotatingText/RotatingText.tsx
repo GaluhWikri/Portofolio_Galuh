@@ -40,7 +40,7 @@ export interface RotatingTextProps
   // --- PERBAIKAN: Menggunakan tipe yang benar 'AnimationControls' ---
   animate?: boolean | TargetAndTransition | VariantLabels ;
   exit?: boolean | TargetAndTransition | VariantLabels;
-  animatePresenceMode?: "sync" | "wait";
+  animatePresenceMode?: "sync" | "wait" | "popLayout";
   animatePresenceInitial?: boolean;
   rotationInterval?: number;
   staggerDuration?: number;

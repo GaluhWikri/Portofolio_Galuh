@@ -1,9 +1,22 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FaGithub } from 'react-icons/fa';
-import { ExternalLink, Calendar, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import AnimatedNumber from '../AnimatedNumber/AnimatedNumber';
+import { HEAT_PALETTE } from '../PixelHeader/pixelField';
+import {
+  CAL,
+  WAVES,
+  gridCell,
+  gridPoint,
+  lift,
+  liveWaves,
+  spotlight,
+  stepToward,
+  waveStrength,
+  type Wave,
+} from './ripple';
 
 interface ContributionDay {
   date: string;
@@ -16,27 +29,60 @@ interface GithubContributionsProps {
   className?: string;
 }
 
-const MONTH_NAMES_SHORT = [
-  'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-  'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'
+const MONTH_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
-const DAY_NAMES = [
-  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
-];
+const { cell: CELL, gutter: GUTTER, top: LABEL_HEIGHT } = CAL;
+const EMPTY_CELL = '#E5E5E5';
+/** the graph only ripples at moments that mean something (arriving, leaving, a click, and once as it scrolls into view) */
+const EDGE_COOLDOWN_MS = 900;
+/** while the mouse is over the graph the cells away from it dim, so the pointer stays readable against the heat colours */
+const SPOT_FADE_MS = 150;
+/** the day under the pointer grows, rises and gets an outline, easing in and out */
+const PICK_FADE_MS = 120;
+const PICK_SCALE = 1.6;
+
+const shortDate = (date: string) =>
+  new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+
+const fullDate = (date: string) =>
+  new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+const tooltipFor = (date: string, count: number) => {
+  const day = new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  const tail = count === 0 ? 'nothing pushed' : `${count} contribution${count === 1 ? '' : 's'}`;
+  return `${day} · ${tail}`;
+};
 
 export default function GithubContributions({
   username = 'GaluhWikri',
   className = '',
 }: GithubContributionsProps) {
   const [data, setData] = useState<ContributionDay[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [hoveredDay, setHoveredDay] = useState<ContributionDay | null>(null);
-  const [hoveredMonthIndex, setHoveredMonthIndex] = useState<number | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
 
-  // Fetch GitHub contribution data
   const fetchData = async () => {
     setLoading(true);
     setError(null);
@@ -46,12 +92,17 @@ export default function GithubContributions({
       const json = await res.json();
       if (json.contributions && json.contributions.length > 0) {
         setData(json.contributions);
+        setTotal(
+          typeof json.total === 'number'
+            ? json.total
+            : json.contributions.reduce((sum: number, day: ContributionDay) => sum + day.count, 0),
+        );
       } else {
         throw new Error('No contribution data found');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      setError(err.message || 'Error fetching contributions');
+      setError(err instanceof Error ? err.message : 'Error fetching contributions');
     } finally {
       setLoading(false);
     }
@@ -61,426 +112,499 @@ export default function GithubContributions({
     fetchData();
   }, [username]);
 
-  // Auto-scroll to the newest contributions (right side) on mobile when data loads
+  // The calendar is wider than a phone: open it on the newest weeks.
   useEffect(() => {
-    if (data.length > 0 && containerRef.current) {
-      setTimeout(() => {
-        if (containerRef.current && window.innerWidth < 1024) {
-          containerRef.current.scrollLeft = containerRef.current.scrollWidth;
-        }
+    if (data.length > 0 && scrollRef.current && window.innerWidth < 1024) {
+      const timer = window.setTimeout(() => {
+        if (scrollRef.current) scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
       }, 100);
+      return () => window.clearTimeout(timer);
     }
   }, [data]);
 
-  // Process data into 52-53 weeks (7 rows per week)
-  const { weeks, monthBuckets, stats, dateRangeStr } = useMemo(() => {
-    if (!data || data.length === 0) {
+  const days = useMemo(
+    () => [...data].sort((a, b) => a.date.localeCompare(b.date)),
+    [data],
+  );
+
+  const { weeks, monthLabels, stats, dateRange } = useMemo(() => {
+    if (days.length === 0) {
       return {
-        weeks: [],
-        monthBuckets: [],
-        stats: { total: 0, activeDays: 0, maxCount: 0, streak: 0 },
-        dateRangeStr: '',
+        weeks: [] as (ContributionDay | null)[][],
+        monthLabels: [] as { index: number; label: string }[],
+        stats: { longest: 0, current: 0, activeDays: 0, best: null as ContributionDay | null, longestStart: null as ContributionDay | null, longestEnd: null as ContributionDay | null },
+        dateRange: '',
       };
     }
 
-    // Organize into weeks (Sunday = 0 to Saturday = 6)
     const weeksArr: (ContributionDay | null)[][] = [];
     let currentWeek: (ContributionDay | null)[] = [];
+    const firstDay = new Date(days[0].date + 'T00:00:00Z').getUTCDay();
+    for (let i = 0; i < firstDay; i++) currentWeek.push(null);
 
-    // Identify start and end dates
-    const startDate = new Date(data[0].date);
-    const endDate = new Date(data[data.length - 1].date);
-
-    // Pad before first day if it does not start on Sunday
-    const firstDayOfWeek = startDate.getDay();
-    for (let i = 0; i < firstDayOfWeek; i++) {
-      currentWeek.push(null);
-    }
-
-    let activeDaysCount = 0;
-    let totalContributions = 0;
-    let maxDailyCount = 0;
-    let currentStreak = 0;
-    let tempStreak = 0;
-
-    data.forEach((day) => {
-      totalContributions += day.count;
-      if (day.count > 0) {
-        activeDaysCount++;
-        tempStreak++;
-        if (tempStreak > currentStreak) currentStreak = tempStreak;
-      } else {
-        tempStreak = 0;
-      }
-      if (day.count > maxDailyCount) maxDailyCount = day.count;
-
+    for (const day of days) {
       currentWeek.push(day);
       if (currentWeek.length === 7) {
         weeksArr.push(currentWeek);
         currentWeek = [];
       }
-    });
-
+    }
     if (currentWeek.length > 0) {
-      while (currentWeek.length < 7) {
-        currentWeek.push(null);
-      }
+      while (currentWeek.length < 7) currentWeek.push(null);
       weeksArr.push(currentWeek);
     }
 
-    // Group contributions into distinct chronological months spanning this period
-    const monthlyMap: { [key: string]: { label: string; count: number; year: number; monthNum: number; weekIndices: number[] } } = {};
+    const labels: { index: number; label: string }[] = [];
+    let previousMonth = -1;
+    weeksArr.forEach((week, index) => {
+      const first = week.find((day): day is ContributionDay => day !== null);
+      if (!first) return;
+      const month = new Date(first.date + 'T00:00:00Z').getUTCMonth();
+      if (month === previousMonth) return;
+      previousMonth = month;
+      // the last two weeks belong to a partial month: their labels would run off the edge
+      if (index > weeksArr.length - 3) return;
+      labels.push({ index, label: MONTH_NAMES[month] });
+    });
 
-    weeksArr.forEach((week, wIdx) => {
-      const day = week.find((d) => d !== null);
-      if (day) {
-        const dObj = new Date(day.date);
-        const y = dObj.getFullYear();
-        const m = dObj.getMonth();
-        const key = `${y}-${m}`;
-        if (!monthlyMap[key]) {
-          monthlyMap[key] = {
-            label: MONTH_NAMES_SHORT[m],
-            count: 0,
-            year: y,
-            monthNum: m,
-            weekIndices: [],
-          };
+    let longest = 0;
+    let run = 0;
+    let longestEnd = 0;
+    days.forEach((day, index) => {
+      if (day.count > 0) {
+        run += 1;
+        if (run > longest) {
+          longest = run;
+          longestEnd = index;
         }
-        if (!monthlyMap[key].weekIndices.includes(wIdx)) {
-          monthlyMap[key].weekIndices.push(wIdx);
-        }
+      } else {
+        run = 0;
       }
     });
 
-    // Sum monthly counts accurately
-    data.forEach((day) => {
-      const dObj = new Date(day.date);
-      const y = dObj.getFullYear();
-      const m = dObj.getMonth();
-      const key = `${y}-${m}`;
-      if (monthlyMap[key]) {
-        monthlyMap[key].count += day.count;
-      }
-    });
+    let current = 0;
+    for (let i = days.length - 1; i >= 0; i--) {
+      if (days[i].count === 0) break;
+      current += 1;
+    }
 
-    const monthBucketsArr = Object.values(monthlyMap);
+    let best = days[0];
+    let activeDays = 0;
+    for (const day of days) {
+      if (day.count > 0) activeDays += 1;
+      if (day.count > best.count) best = day;
+    }
 
-    // Format date range: e.g. "17 Aug 2025 to 21 Aug 2026"
-    const startFormatted = `${startDate.getDate()} ${MONTH_NAMES_SHORT[startDate.getMonth()]} ${startDate.getFullYear()}`;
-    const endFormatted = `${endDate.getDate()} ${MONTH_NAMES_SHORT[endDate.getMonth()]} ${endDate.getFullYear()}`;
-    const rangeStr = `${startFormatted} to ${endFormatted}`;
-
+    const range = `${fullDate(days[0].date)} – ${fullDate(days[days.length - 1].date)}`;
     return {
       weeks: weeksArr,
-      monthBuckets: monthBucketsArr,
+      monthLabels: labels,
       stats: {
-        total: totalContributions,
-        activeDays: activeDaysCount,
-        maxCount: maxDailyCount,
-        streak: currentStreak,
+        longest,
+        current,
+        activeDays,
+        best,
+        longestStart: days[Math.max(0, longestEnd - longest + 1)],
+        longestEnd: days[longestEnd],
       },
-      dateRangeStr: rangeStr,
+      dateRange: range,
     };
-  }, [data]);
+  }, [days]);
 
-  // Determine which month is active based on hoveredDay or hoveredMonthIndex
-  const activeMonthIdx = useMemo(() => {
-    if (hoveredMonthIndex !== null) return hoveredMonthIndex;
-    if (!hoveredDay) return null;
-    const d = new Date(hoveredDay.date);
-    const m = d.getMonth();
-    const y = d.getFullYear();
-    const foundIdx = monthBuckets.findIndex(
-      (mb) => mb.monthNum === m && mb.year === y
+  const thresholds = useMemo(() => {
+    const active = days
+      .map((day) => day.count)
+      .filter((count) => count > 0)
+      .sort((a, b) => a - b);
+    if (active.length === 0) return [1, 2, 3, 4, 5];
+    return [0.15, 0.35, 0.55, 0.75, 0.9].map(
+      (share) => active[Math.min(active.length - 1, Math.floor(active.length * share))],
     );
-    return foundIdx !== -1 ? foundIdx : null;
-  }, [hoveredDay, hoveredMonthIndex, monthBuckets]);
+  }, [days]);
 
-  // Max count among months for bar chart scaling
-  const maxMonthCount = useMemo(() => {
-    if (monthBuckets.length === 0) return 1;
-    return Math.max(...monthBuckets.map((m) => m.count), 1);
-  }, [monthBuckets]);
-
-  // Helper to format footer / tooltip status text
-  const statusInfo = useMemo(() => {
-    if (hoveredDay) {
-      const dObj = new Date(hoveredDay.date);
-      const dayName = DAY_NAMES[dObj.getDay()];
-      const dayNum = dObj.getDate();
-      const monthStr = MONTH_NAMES_SHORT[dObj.getMonth()];
-      const year = dObj.getFullYear();
-      return `${dayNum} ${monthStr} ${year} · ${dayName} · ${hoveredDay.count} contribution${hoveredDay.count === 1 ? '' : 's'}`;
-    }
-
-    if (data.length > 0) {
-      const lastDay = data[data.length - 1];
-      const dObj = new Date(lastDay.date);
-      const dayName = DAY_NAMES[dObj.getDay()];
-      const dayNum = dObj.getDate();
-      const monthStr = MONTH_NAMES_SHORT[dObj.getMonth()];
-      const year = dObj.getFullYear();
-      return `${dayNum} ${monthStr} ${year} · ${dayName} · ${lastDay.count} contribution${lastDay.count === 1 ? '' : 's'}`;
-    }
-
-    return 'Hover over any square or bar to inspect activity';
-  }, [hoveredDay, data]);
-
-  // Helper for square style & size based on level/count in Neo-Brutalism theme
-  const getCellVisual = (day: ContributionDay | null) => {
-    if (!day) return { sizeClass: 'w-1.5 h-1.5 opacity-0', bgClass: 'bg-transparent' };
-
-    const count = day.count;
-    if (count === 0) {
-      return {
-        sizeClass: 'w-1.5 h-1.5 rounded-[1px]',
-        bgClass: 'bg-[#ebedf0] border border-gray-300/80 group-hover/cell:bg-gray-300 group-hover/cell:border-gray-500',
-      };
-    }
-    if (count <= 2) {
-      return {
-        sizeClass: 'w-2.5 h-2.5 rounded-[1.5px]',
-        bgClass: 'bg-[#a7f3d0] border border-[#6ee7b7] group-hover/cell:border-black',
-      };
-    }
-    if (count <= 5) {
-      return {
-        sizeClass: 'w-3.5 h-3.5 rounded-[2px]',
-        bgClass: 'bg-[#4ade80] border border-[#22c55e] shadow-[1px_1px_0px_#000] group-hover/cell:border-black',
-      };
-    }
-    if (count <= 9) {
-      return {
-        sizeClass: 'w-4 h-4 rounded-[2.5px]',
-        bgClass: 'bg-[#22c55e] border-2 border-black shadow-[1.5px_1.5px_0px_#000] group-hover/cell:border-black',
-      };
-    }
-    // High activity (Level 4): Noticeably bigger and vibrant bright green
-    return {
-      sizeClass: 'w-[18px] h-[18px] rounded-[3px] z-10',
-      bgClass: 'bg-[#00ff66] border-2 border-black shadow-[2.5px_2.5px_0px_#000] group-hover/cell:scale-110',
-    };
+  const levelFor = (count: number) => {
+    if (count <= 0) return -1;
+    const level = thresholds.findIndex((threshold) => count < threshold);
+    return level === -1 ? 5 : level;
   };
+
+  const width = GUTTER + weeks.length * CELL;
+  const height = LABEL_HEIGHT + 7 * CELL;
+
+  const statItems = [
+    {
+      value: stats.longest,
+      label:
+        stats.longest > 0 && stats.longestStart && stats.longestEnd
+          ? `days in a row, my longest streak (${shortDate(stats.longestStart.date)} – ${shortDate(stats.longestEnd.date)})`
+          : 'days in a row, my longest streak',
+    },
+    {
+      value: stats.best?.count ?? 0,
+      label: stats.best
+        ? `contributions in a single day, on ${shortDate(stats.best.date)}`
+        : 'contributions in a single day',
+    },
+    {
+      value: stats.activeDays,
+      label: 'days with at least one contribution',
+    },
+    {
+      value: stats.current,
+      label: 'days in a row, my current streak',
+    },
+  ];
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    const tip = tipRef.current;
+    if (!svg || !tip) return;
+
+    const cells = Array.from(svg.querySelectorAll<SVGRectElement>('rect[data-col]')).map((el) => ({
+      el,
+      col: Number(el.dataset.col),
+      row: Number(el.dataset.row),
+      level: Number(el.dataset.level),
+      fill: el.getAttribute('fill') ?? EMPTY_CELL,
+      /** 0..1: how selected the cell is, easing toward its target */
+      pick: 0,
+    }));
+    if (cells.length === 0) return;
+
+    const byPosition = new Map(cells.map((cell) => [`${cell.col},${cell.row}`, cell]));
+    const columns = Math.max(...cells.map((cell) => cell.col)) + 1;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let waves: Wave[] = [];
+    let raf = 0;
+    const spot = { col: 0, row: 0, amount: 0, target: 0, last: 0 };
+
+    // Cells near the cursor are redrawn on a layer above the grid, so a raised
+    // cell overlaps its neighbours instead of being cut off by them.
+    const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    layer.style.pointerEvents = 'none';
+    svg.appendChild(layer);
+    const raised = new Map<SVGRectElement, SVGRectElement>();
+    let selected: (typeof cells)[number] | null = null;
+
+    const frame = (now: number) => {
+      const dt = now - (spot.last || now);
+      spot.last = now;
+      spot.amount = stepToward(spot.amount, spot.target, reduced ? 1 : Math.min(1, dt / SPOT_FADE_MS));
+      const pickStep = reduced ? 1 : Math.min(1, dt / PICK_FADE_MS);
+      let settling = false;
+
+      for (const cell of cells) {
+        const pickTarget = cell === selected ? 1 : 0;
+        cell.pick = stepToward(cell.pick, pickTarget, pickStep);
+        if (cell.pick !== pickTarget) settling = true;
+
+        const w = waveStrength(waves, cell.col, cell.row, now);
+        const distance = Math.hypot(cell.col + 0.5 - spot.col, cell.row + 0.5 - spot.row);
+        const dim = spot.amount > 0 ? spotlight(distance, spot.amount) : 1;
+        const rise = spot.amount > 0 ? lift(distance, spot.amount) : 0;
+        // a wave lights an empty cell back up through the dim
+        const level = cell.level < 0 ? (w > 0.35 ? 1 : -1) : Math.min(5, cell.level + Math.round(w * 3));
+        const fill = level < 0 ? cell.fill : HEAT_PALETTE[level];
+        const base = 1 + 0.8 * w + 0.5 * rise;
+        const scale = base + (PICK_SCALE - base) * cell.pick;
+
+        let clone = raised.get(cell.el);
+        if (rise > 0.02 || cell.pick > 0.01) {
+          if (!clone) {
+            const body = cell.el.cloneNode() as SVGRectElement;
+            body.removeAttribute('data-tip');
+            layer.appendChild(body);
+            raised.set(cell.el, (clone = body));
+          }
+          const raise = Math.max(rise, cell.pick);
+          cell.el.style.opacity = '0';
+          clone.style.opacity = '1';
+          clone.setAttribute('fill', fill);
+          // the stroke is divided by the scale so it stays 2px on screen
+          clone.setAttribute('stroke', '#ffffff');
+          clone.setAttribute('stroke-width', String(2 / scale));
+          clone.setAttribute('stroke-opacity', String(cell.pick));
+          clone.style.transform = `translateY(${-(2.5 * rise + 1.5 * cell.pick)}px) scale(${scale})`;
+          clone.style.filter = `drop-shadow(0 ${3 * raise + 2 * cell.pick}px ${1.5 * raise + cell.pick}px rgba(17,17,17,${0.45 + 0.2 * cell.pick}))`;
+          continue;
+        }
+
+        if (clone) {
+          clone.remove();
+          raised.delete(cell.el);
+        }
+        cell.el.style.opacity = Math.max(dim, w) < 1 ? String(Math.max(dim, w)) : '';
+        cell.el.style.transform = w > 0.03 ? `scale(${scale})` : '';
+        cell.el.setAttribute('fill', fill);
+      }
+
+      // the selected day stays on top of its raised neighbours, or their edges cut across its outline
+      const top = selected && raised.get(selected.el);
+      if (top && layer.lastChild !== top) layer.appendChild(top);
+
+      waves = liveWaves(waves, now);
+      raf = waves.length || spot.amount !== spot.target || settling ? requestAnimationFrame(frame) : 0;
+      if (!raf) spot.last = 0;
+    };
+
+    const ripple = (col: number, row: number, kind: keyof typeof WAVES) => {
+      if (reduced) return;
+      waves.push({ col, row, at: performance.now(), ...WAVES[kind] });
+      raf ||= requestAnimationFrame(frame);
+    };
+
+    /** the grid cell under the pointer, even when it is over a gap between cells */
+    const under = (event: PointerEvent) => {
+      const box = svg.getBoundingClientRect();
+      const viewBox = svg.viewBox.baseVal;
+      return gridCell(
+        ((event.clientX - box.left) / box.width) * viewBox.width,
+        ((event.clientY - box.top) / box.height) * viewBox.height,
+        columns,
+      );
+    };
+
+    let quietUntil = 0;
+    const onEnter = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse' || performance.now() < quietUntil) return;
+      quietUntil = performance.now() + EDGE_COOLDOWN_MS;
+      const { col, row } = under(event);
+      ripple(col, row, 'edge');
+    };
+
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse') {
+        const box = svg.getBoundingClientRect();
+        const viewBox = svg.viewBox.baseVal;
+        const point = gridPoint(
+          ((event.clientX - box.left) / box.width) * viewBox.width,
+          ((event.clientY - box.top) / box.height) * viewBox.height,
+        );
+        spot.col = point.col;
+        spot.row = point.row;
+        spot.target = 1;
+        const { col, row } = under(event);
+        selected = byPosition.get(`${col},${row}`) ?? null;
+        raf ||= requestAnimationFrame(frame);
+      }
+
+      // a mouse reads the selected day, so the tip holds across the gaps between cells; touch reads what it hit
+      const text =
+        event.pointerType === 'mouse'
+          ? selected?.el.dataset.tip
+          : (event.target as Element | null)?.getAttribute?.('data-tip');
+      const box = tip.parentElement?.getBoundingClientRect();
+      if (!text || !box) {
+        tip.style.opacity = '0';
+        return;
+      }
+      tip.textContent = text;
+      tip.style.transform = `translate(${Math.max(0, Math.min(event.clientX - box.left + 12, box.width - 260))}px,${event.clientY - box.top - 48}px)`;
+      tip.style.opacity = '1';
+    };
+
+    const onLeave = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' && performance.now() >= quietUntil) {
+        quietUntil = performance.now() + EDGE_COOLDOWN_MS;
+        const { col, row } = under(event);
+        ripple(col, row, 'edge');
+      }
+      tip.style.opacity = '0';
+      spot.target = 0;
+      selected = null;
+      raf ||= requestAnimationFrame(frame);
+    };
+
+    const onDown = (event: PointerEvent) => {
+      const { col, row } = under(event);
+      ripple(col, row, 'click');
+    };
+
+    svg.addEventListener('pointerenter', onEnter);
+    svg.addEventListener('pointermove', onMove);
+    svg.addEventListener('pointerdown', onDown);
+    svg.addEventListener('pointerleave', onLeave);
+
+    // one sweep as the graph scrolls into view, so it arrives with a ripple
+    let observer: IntersectionObserver | null = null;
+    if ('IntersectionObserver' in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          observer?.disconnect();
+          ripple(0, 3, 'sweep');
+        },
+        { threshold: 0.6 },
+      );
+      observer.observe(svg);
+    }
+
+    return () => {
+      observer?.disconnect();
+      cancelAnimationFrame(raf);
+      svg.removeEventListener('pointerenter', onEnter);
+      svg.removeEventListener('pointermove', onMove);
+      svg.removeEventListener('pointerdown', onDown);
+      svg.removeEventListener('pointerleave', onLeave);
+      layer.remove();
+      for (const cell of cells) {
+        cell.el.style.transform = '';
+        cell.el.style.opacity = '';
+        cell.el.setAttribute('fill', cell.fill);
+      }
+    };
+  }, [days]);
 
   return (
     <div className={`w-full ${className}`}>
-      {/* Outer Neo-Brutalism Card */}
-      <div className="w-full bg-white border-4 border-black shadow-[8px_8px_0px_#000] overflow-hidden flex flex-col">
-        
-        {/* Header Bar */}
-        <div className="bg-gray-50 border-b-4 border-black p-4 flex flex-wrap justify-between items-center gap-4 select-none">
-          <div className="flex items-center gap-3">
-            <span className="w-3.5 h-3.5 bg-black border-2 border-black inline-block shadow-[1px_1px_0px_#000]"></span>
-            <span className="font-extrabold text-xs uppercase tracking-wider text-black">
-              GITHUB ACTIVITY // 12 MONTHS
-            </span>
-          </div>
+      <div className="w-full overflow-hidden border-[3px] border-black bg-white shadow-[8px_8px_0_#111]">
+        <div className="p-6 md:p-8">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+            <div className="flex items-center gap-4 md:gap-5">
+              <FaGithub className="h-9 w-9 shrink-0 text-black md:h-14 md:w-14" aria-hidden="true" />
+              <div>
+                <p className="text-4xl font-black leading-none tracking-[-0.05em] tabular-nums md:text-[56px]">
+                  <AnimatedNumber value={total} />
+                </p>
+                <p className="mt-1 text-sm text-gray-600 md:text-base">
+                  contributions on GitHub in the last 12 months
+                </p>
+              </div>
+            </div>
 
-          <div className="flex items-center gap-2">
-            <a
-              href={`https://github.com/${username}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="neo-button text-xs py-1 px-3 flex items-center gap-1.5 font-bold"
-            >
-              <FaGithub size={14} />
-              <span>@{username}</span>
-              <ExternalLink size={12} />
-            </a>
-
-            <button
-              onClick={fetchData}
-              title="Refresh contributions"
-              className="neo-button text-xs py-1 px-2.5 flex items-center justify-center"
-              aria-label="Refresh"
-            >
-              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-            </button>
-          </div>
-        </div>
-
-        {/* Content Body */}
-        <div className="p-6 md:p-8 flex flex-col gap-6">
-          
-          {/* Activity Title & Stats Subtitle */}
-          <div>
-            <h3 className="text-2xl md:text-3xl font-black uppercase tracking-tight text-black mb-2">
-              12 Months of Activity
-            </h3>
-            
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs sm:text-sm font-mono">
-              <span className="font-black text-black bg-black text-white px-2 py-0.5 shadow-[2px_2px_0px_#ccc]">
-                <AnimatedNumber value={stats.total} /> CONTRIBUTIONS
-              </span>
-              <span className="text-black font-bold">·</span>
-              <span className="font-bold text-gray-800">
-                {stats.activeDays} ACTIVE DAYS
-              </span>
-              <span className="text-black font-bold">·</span>
-              <span className="text-gray-500 font-semibold">
-                {dateRangeStr || 'LAST 365 DAYS'}
-              </span>
-              <span className="lg:hidden text-[10px] font-mono font-bold bg-[#a7f3d0] text-black border border-black px-2 py-0.5 shadow-[1px_1px_0px_#000]">
-                ← SLIDE 365 DAYS →
-              </span>
+            <div className="flex items-center gap-3">
+              <a
+                href={`https://github.com/${username}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sm font-bold underline decoration-2 underline-offset-4 transition-colors hover:text-black"
+              >
+                @{username} on GitHub ↗
+              </a>
+              <button
+                type="button"
+                onClick={fetchData}
+                title="Refresh contributions"
+                aria-label="Refresh contributions"
+                className="border-2 border-black bg-white p-2 shadow-[2px_2px_0_#111] transition-transform hover:-translate-x-0.5 hover:-translate-y-0.5"
+              >
+                <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+              </button>
             </div>
           </div>
 
-          {/* Loading State */}
           {loading && (
-            <div className="py-16 flex flex-col items-center justify-center gap-3 text-gray-600 font-mono text-xs">
+            <div className="flex flex-col items-center justify-center gap-3 py-16 font-mono text-xs text-gray-600">
               <RefreshCw size={24} className="animate-spin text-black" />
               <span>Loading GitHub activity stream...</span>
             </div>
           )}
 
-          {/* Error State */}
           {!loading && error && (
-            <div className="p-4 bg-red-50 border-2 border-red-500 rounded text-red-700 font-mono text-xs flex items-center justify-between">
+            <div className="mt-6 flex items-center justify-between border-2 border-accent bg-accent-soft p-4 font-mono text-xs text-accent-ink">
               <span>Error: {error}</span>
-              <button onClick={fetchData} className="underline text-red-900 font-bold hover:text-black">
+              <button onClick={fetchData} className="font-bold underline hover:text-black">
                 Retry
               </button>
             </div>
           )}
 
-          {/* Visualization Board */}
-          {!loading && data.length > 0 && (
-            <div
-              ref={containerRef}
-              className="w-full overflow-x-auto pb-4 pt-1 touch-pan-x select-none"
-              style={{
-                WebkitOverflowScrolling: 'touch',
-              }}
-            >
-              <div className="w-max min-w-[780px] lg:w-full flex flex-col gap-6 pr-8 lg:pr-0">
-                
-                {/* 1. Heatmap Grid (7 rows x ~53 cols) */}
-                <div className="flex items-start gap-1 sm:gap-1.5 justify-between w-full">
-                  {weeks.map((week, weekIndex) => (
-                    <div key={weekIndex} className="flex flex-col gap-1 items-center shrink-0">
-                      {week.map((day, dayIndex) => {
-                        const { sizeClass, bgClass } = getCellVisual(day);
-                        const isHovered = hoveredDay && day && hoveredDay.date === day.date;
-
+          {!loading && !error && days.length > 0 && (
+            <>
+              <div className="relative mt-8">
+                <div ref={scrollRef} className="overflow-x-auto pb-1">
+                  <svg
+                    ref={svgRef}
+                    role="img"
+                    aria-label={`${total} contributions on GitHub in the last 12 months`}
+                    viewBox={`0 0 ${width} ${height}`}
+                    className="contribution-graph block h-auto w-full min-w-[680px] touch-pan-y overflow-visible select-none"
+                  >
+                    {monthLabels.map((month) => (
+                      <text
+                        key={`${month.index}-${month.label}`}
+                        x={GUTTER + month.index * CELL}
+                        y={9}
+                        fontSize="9"
+                        className="fill-gray-500 font-mono"
+                      >
+                        {month.label}
+                      </text>
+                    ))}
+                    {[1, 3, 5].map((row) => (
+                      <text
+                        key={row}
+                        x={0}
+                        y={LABEL_HEIGHT + row * CELL + 9}
+                        fontSize="9"
+                        className="fill-gray-500 font-mono"
+                      >
+                        {row === 1 ? 'Mon' : row === 3 ? 'Wed' : 'Fri'}
+                      </text>
+                    ))}
+                    {weeks.flatMap((week, weekIndex) =>
+                      week.map((day, dayIndex) => {
+                        if (!day) return null;
+                        const level = levelFor(day.count);
                         return (
-                          <div
-                            key={dayIndex}
-                            onMouseEnter={() => day && setHoveredDay(day)}
-                            onMouseLeave={() => setHoveredDay(null)}
-                            className="w-3.5 h-3.5 flex items-center justify-center cursor-pointer group/cell relative"
-                          >
-                            <div
-                              className={`transition-all duration-150 ${sizeClass} ${bgClass} ${
-                                isHovered
-                                  ? '!scale-150 !border-2 !border-black !bg-[#22c55e] !shadow-[3px_3px_0px_#000] z-20'
-                                  : ''
-                              }`}
-                            />
-                          </div>
+                          <rect
+                            key={day.date}
+                            x={GUTTER + weekIndex * CELL + 1}
+                            y={LABEL_HEIGHT + dayIndex * CELL + 1}
+                            width={CELL - 2}
+                            height={CELL - 2}
+                            fill={level < 0 ? EMPTY_CELL : HEAT_PALETTE[level]}
+                            data-tip={tooltipFor(day.date, day.count)}
+                            data-col={weekIndex}
+                            data-row={dayIndex}
+                            data-level={level}
+                          />
                         );
-                      })}
-                    </div>
+                      }),
+                    )}
+                  </svg>
+                </div>
+
+                <div
+                  ref={tipRef}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-0 top-0 z-10 whitespace-nowrap rounded-lg bg-black px-3 py-2 font-mono text-xs text-white opacity-0 transition-opacity duration-150"
+                />
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 font-mono text-[11px] leading-relaxed text-gray-500 md:text-[12px]">
+                <span>
+                  {dateRange} · click anywhere on it. It ripples when you arrive and leave, too.
+                </span>
+                <span className="flex items-center">
+                  <span className="mr-1">Less</span>
+                  {HEAT_PALETTE.map((color) => (
+                    <span
+                      key={color}
+                      className="mx-0.5 inline-block h-3.5 w-3.5"
+                      style={{ background: color }}
+                    />
                   ))}
-                </div>
+                  <span className="ml-1">More</span>
+                </span>
+              </div>
 
-                {/* 2. Monthly Bar Chart & Month Indicators */}
-                <div className="relative pt-3 border-t-2 border-gray-200">
-                  <div className="grid grid-flow-col auto-cols-fr gap-1 sm:gap-2 items-end w-full min-w-[780px] lg:min-w-0">
-                    {monthBuckets.map((m, idx) => {
-                      const isActive = activeMonthIdx === idx;
-                      const barHeightRatio = m.count / maxMonthCount;
-                      // Height scale: 0 count -> 3px, max count -> 50px
-                      const barHeightPx = m.count === 0 ? 3 : Math.max(8, Math.round(barHeightRatio * 50));
-
-                      return (
-                        <div
-                          key={idx}
-                          onMouseEnter={() => setHoveredMonthIndex(idx)}
-                          onMouseLeave={() => setHoveredMonthIndex(null)}
-                          className="flex flex-col items-center gap-1.5 cursor-pointer group/month shrink-0"
-                        >
-                          {/* Monthly contribution count */}
-                          <span
-                            className={`text-[10px] font-mono font-bold transition-all duration-150 ${
-                              isActive
-                                ? 'text-emerald-700 scale-110 font-black'
-                                : m.count > 0
-                                ? 'text-gray-700'
-                                : 'text-gray-300'
-                            }`}
-                          >
-                            {m.count}
-                          </span>
-
-                          {/* Bar Graphic */}
-                          <div className="w-full flex items-end justify-center h-[54px]">
-                            <div
-                              style={{ height: `${barHeightPx}px` }}
-                              className={`w-full max-w-[22px] border-2 border-black transition-all duration-200 ${
-                                isActive
-                                  ? 'bg-[#00ff66] shadow-[3px_3px_0px_#000]'
-                                  : m.count > 0
-                                  ? 'bg-[#22c55e] group-hover/month:bg-[#00ff66] group-hover/month:shadow-[2px_2px_0px_#000]'
-                                  : 'bg-gray-100 border-gray-300'
-                              }`}
-                            />
-                          </div>
-
-                          {/* Month Label */}
-                          <span
-                            className={`text-[11px] font-mono tracking-wider font-extrabold transition-colors duration-150 ${
-                              isActive
-                                ? 'text-black underline decoration-2'
-                                : 'text-gray-500 group-hover/month:text-black'
-                            }`}
-                          >
-                            {m.label}
-                          </span>
-
-                          {/* Focus Bracket Indicator */}
-                          <div className="h-2.5 w-full flex items-center justify-center">
-                            {isActive ? (
-                              <div className="w-full flex items-center justify-center">
-                                <span className="w-full border-b-2 border-l-2 border-r-2 border-black h-2"></span>
-                              </div>
-                            ) : (
-                              <div className="w-full h-2"></div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+              <dl className="mt-8 grid grid-cols-2 gap-x-4 gap-y-6 md:grid-cols-4 md:gap-x-6 md:gap-y-8">
+                {statItems.map((item) => (
+                  <div
+                    key={item.label}
+                    className="flex flex-col-reverse justify-end gap-1.5 border-t-2 border-black pt-4"
+                  >
+                    <dt className="text-xs leading-snug text-gray-600 md:text-sm">{item.label}</dt>
+                    <dd className="text-3xl font-black leading-none tracking-[-0.05em] tabular-nums md:text-5xl">
+                      <AnimatedNumber value={item.value} />
+                    </dd>
                   </div>
-                </div>
-
-              </div>
-            </div>
+                ))}
+              </dl>
+            </>
           )}
-
-          {/* Footer Bar: Real-time Hover Detail Inspector & Legend */}
-          <div className="pt-4 border-t-2 border-black flex flex-wrap items-center justify-between gap-4 text-xs font-mono">
-            {/* Dynamic Hover Status */}
-            <div className="flex items-center gap-2 text-black bg-gray-100 border-2 border-black px-3 py-1.5 shadow-[2px_2px_0px_#000]">
-              <Calendar size={14} className="text-emerald-700" />
-              <span className="font-bold">{statusInfo}</span>
-            </div>
-
-            {/* Level Legend */}
-            <div className="flex items-center gap-2 text-gray-700 text-xs font-bold">
-              <span>LESS</span>
-              <div className="flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-[1px] bg-[#ebedf0] border border-gray-300/80 inline-block" />
-                <span className="w-2.5 h-2.5 rounded-[1.5px] bg-[#a7f3d0] border border-[#6ee7b7] inline-block" />
-                <span className="w-3.5 h-3.5 rounded-[2px] bg-[#4ade80] border border-[#22c55e] shadow-[1px_1px_0px_#000] inline-block" />
-                <span className="w-4 h-4 rounded-[2.5px] bg-[#22c55e] border-2 border-black shadow-[1.5px_1.5px_0px_#000] inline-block" />
-                <span className="w-[18px] h-[18px] rounded-[3px] bg-[#00ff66] border-2 border-black shadow-[2px_2px_0px_#000] inline-block" />
-              </div>
-              <span>MORE</span>
-            </div>
-          </div>
-
         </div>
       </div>
     </div>

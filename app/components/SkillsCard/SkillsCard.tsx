@@ -112,7 +112,7 @@ export default function SkillsCard({ skills = [] }: SkillsCardProps) {
     // Don't render if no skills
     if (!skills || skills.length === 0) {
         return (
-            <div className="bg-[#0C0A09] border border-[#EAEAEA]/10 rounded-2xl h-full relative overflow-hidden flex items-center justify-center">
+            <div className="bg-[#111111] border border-[#E5E5E5]/10 rounded-2xl h-full relative overflow-hidden flex items-center justify-center">
                 <p className="text-gray-500">No skills data available</p>
             </div>
         );
@@ -120,7 +120,7 @@ export default function SkillsCard({ skills = [] }: SkillsCardProps) {
 
     return (
         <div
-            className="bg-[#0C0A09] border border-[#EAEAEA]/10 rounded-2xl h-full relative overflow-hidden cursor-grab active:cursor-grabbing"
+            className="bg-[#111111] border border-[#E5E5E5]/10 rounded-2xl h-full relative overflow-hidden cursor-grab active:cursor-grabbing"
             onPointerDown={handlePointerDown}
             onPointerUp={handlePointerUp}
             onPointerOut={handlePointerOut} // Menggunakan onPointerOut untuk kasus kursor keluar area
@@ -129,7 +129,7 @@ export default function SkillsCard({ skills = [] }: SkillsCardProps) {
             <div className="relative p-4 w-full h-full flex flex-col justify-center items-center">
                 <h3 className="absolute top-6 left-6 text-3xl font-bold z-10 text-[#ffff]">Skills</h3>
                 <Canvas dpr={[1, 1.5]} camera={{ position: [0, 0, 35], fov: 90 }}>
-                    <fog attach="fog" args={['#0C0A09', 15, 60]} />
+                    <fog attach="fog" args={['#111111', 15, 60]} />
                     <Cloud radius={isMobile ? 13 : 15} isManualActive={isPointerDown} skills={skills} />
                 </Canvas>
             </div>

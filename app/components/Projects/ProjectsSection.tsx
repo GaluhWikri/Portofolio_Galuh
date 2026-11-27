@@ -24,12 +24,12 @@ function ProjectCard({ project, index }: ProjectCardProps) {
         <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
             <defs>
                 <linearGradient id="g">
-                    <stop stop-color="#1a1a1a" offset="20%" />
-                    <stop stop-color="#2a2a2a" offset="50%" />
-                    <stop stop-color="#1a1a1a" offset="70%" />
+                    <stop stop-color="#111111" offset="20%" />
+                    <stop stop-color="#333333" offset="50%" />
+                    <stop stop-color="#111111" offset="70%" />
                 </linearGradient>
             </defs>
-            <rect width="${w}" height="${h}" fill="#1a1a1a" />
+            <rect width="${w}" height="${h}" fill="#111111" />
             <rect id="r" width="${w}" height="${h}" fill="url(#g)" />
             <animate xlink:href="#r" attributeName="x" from="-${w}" to="${w}" dur="1s" repeatCount="indefinite"  />
         </svg>`;
@@ -48,7 +48,7 @@ function ProjectCard({ project, index }: ProjectCardProps) {
     return (
         <div
             onClick={handleClick}
-            className="relative rounded-2xl overflow-hidden group h-96 shadow-2xl cursor-pointer bg-[#0C0A09] border border-white/5 hover:border-white/20 transition-colors duration-200"
+            className="relative rounded-2xl overflow-hidden group h-96 shadow-2xl cursor-pointer bg-[#111111] border border-white/5 hover:border-white/20 transition-colors duration-200"
             style={{ willChange: 'border-color' }}
         >
             {/* Loading Skeleton */}

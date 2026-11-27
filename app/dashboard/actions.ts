@@ -2,6 +2,7 @@
 
 // app/dashboard/actions.ts — semua tulis-baca konten dashboard lewat sini (server-side, service role).
 import { revalidatePath } from 'next/cache';
+import sharp from 'sharp';
 import { adminClient, readProfile, writeProfile, type ProfileDoc } from '@/lib/content';
 import type { Skill, Project } from '@/lib/supabase';
 
@@ -129,12 +130,42 @@ async function mirrorImage(url?: string) {
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > 5_000_000) throw new Error('gambar terlalu besar (maks 5 MB).');
 
-    const ext = (type.split('/')[1] || 'png').replace('svg+xml', 'svg').replace('jpeg', 'jpg');
-    const key = `mirror/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-    const { error } = await sb.storage.from(BUCKET).upload(key, buf, { contentType: type, cacheControl: '31536000' });
+    const image = await shrinkImage(buf, type);
+    const key = `mirror/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${image.ext}`;
+    const { error } = await sb.storage.from(BUCKET).upload(key, image.body, { contentType: image.type, cacheControl: '31536000' });
     if (error) throw new Error(`gagal simpan gambar: ${error.message}`);
 
     return sb.storage.from(BUCKET).getPublicUrl(key).data.publicUrl;
+}
+
+/** Lebar maksimum gambar yang disimpan: cukup untuk kartu proyek 2x dan globe 3D, jauh lebih ringan. */
+const IMAGE_MAX_WIDTH = 1600;
+const IMAGE_QUALITY = 82;
+
+/**
+ * Perkecil + encode ulang gambar sebelum disimpan. Screenshot proyek dari dashboard bisa
+ * 1-2 MB; dengan ukuran itu /_next/image timeout saat mengambilnya dari Storage (500, kartu
+ * proyek jadi kosong). WebP ~150 KB menghilangkan masalah itu sekaligus mempercepat halaman.
+ *
+ * SVG dan GIF dilewatkan apa adanya: SVG harus tetap vektor (ikon), GIF bisa beranimasi dan
+ * akan kehilangan frame kalau dirasterisasi.
+ */
+async function shrinkImage(body: Buffer, type: string) {
+    const passthrough = { body, type, ext: (type.split('/')[1] || 'png').replace('svg+xml', 'svg').replace('jpeg', 'jpg') };
+    if (!/^image\/(png|jpe?g|webp|avif)$/.test(type)) return passthrough;
+
+    try {
+        const resized = await sharp(body)
+            .rotate()
+            .resize({ width: IMAGE_MAX_WIDTH, height: IMAGE_MAX_WIDTH, fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: IMAGE_QUALITY })
+            .toBuffer();
+        // gambar yang sudah kecil bisa jadi lebih besar setelah encode ulang: simpan yang asli
+        if (resized.length >= body.length) return passthrough;
+        return { body: resized, type: 'image/webp', ext: 'webp' };
+    } catch {
+        return passthrough; // format aneh / sharp tidak tersedia: jangan gagalkan penyimpanan
+    }
 }
 
 export async function uploadImage(formData: FormData) {
@@ -142,12 +173,13 @@ export async function uploadImage(formData: FormData) {
     if (!file || !file.size) throw new Error('File kosong.');
 
     const folder = (formData.get('folder') as string) || 'uploads';
-    const ext = (file.name.split('.').pop() || 'png').toLowerCase();
-    const key = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    // Upload dari HP bisa 3-5 MB; encode ulang dulu supaya halaman tidak menarik file raksasa.
+    const image = await shrinkImage(Buffer.from(await file.arrayBuffer()), file.type || 'image/png');
+    const key = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${image.ext}`;
 
     const sb = adminClient();
-    const { error } = await sb.storage.from(BUCKET).upload(key, file, {
-        contentType: file.type || 'image/png',
+    const { error } = await sb.storage.from(BUCKET).upload(key, image.body, {
+        contentType: image.type,
         cacheControl: '31536000',
     });
     if (error) throw new Error(`Gagal upload: ${error.message}`);

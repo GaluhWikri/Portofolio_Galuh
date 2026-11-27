@@ -101,7 +101,7 @@ const LeftNavigation: React.FC<LeftNavigationProps> = ({ activeSection, onNaviga
 
                 {/* Status */}
                 <div className="text-xs text-gray-500 font-medium uppercase tracking-wider">
-                    <span className="inline-block w-2 h-2 bg-green-500 rounded-full mr-2 animate-pulse"></span>
+                    <span className="inline-block w-2 h-2 bg-accent rounded-full mr-2 animate-pulse"></span>
                     Available for work
                 </div>
             </div>
