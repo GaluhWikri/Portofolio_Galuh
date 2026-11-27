@@ -19,21 +19,23 @@ export interface ShockwaveShape {
   spokeReach: number;
   /** length of each spoke, in cells */
   spokeLength: number;
+  /** a full charge adds a white core flash */
+  full: boolean;
 }
 
 /**
- * Full strength on a link or button, 60% on empty page. The ring is sized in
- * cells of the same 4px grid the canvas snaps to, so the burst lands on the
- * page's pixel grid instead of half a cell off it.
+ * The click burst: full strength on a link or button, 60% on empty page, both
+ * growing with the charge held before release. A tap is charge 0.
  */
-export function shockwaveShape(strong: boolean): ShockwaveShape {
-  const maxR = 10 * (strong ? 1 : 0.6);
+export function shockwaveShape(charge: number, strong: boolean): ShockwaveShape {
+  const maxR = (10 + 16 * charge) * (strong ? 1 : 0.6);
   return {
     maxR,
-    spokes: strong ? 8 : 4,
-    durationMs: 420,
-    thickness: 2,
-    spokeReach: maxR + 3,
-    spokeLength: 3.5,
+    spokes: charge >= 0.99 ? 16 : charge >= 0.5 || strong ? 8 : 4,
+    durationMs: 420 + 230 * charge,
+    thickness: 2 + charge,
+    spokeReach: maxR + 3 + 6 * charge,
+    spokeLength: 3.5 + 3 * charge,
+    full: charge >= 0.99,
   };
 }

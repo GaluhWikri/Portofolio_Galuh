@@ -519,6 +519,7 @@ export default function GithubContributions({
                     role="img"
                     aria-label={`${total} contributions on GitHub in the last 12 months`}
                     viewBox={`0 0 ${width} ${height}`}
+                    data-pixel-own-click
                     className="contribution-graph block h-auto w-full min-w-[680px] touch-pan-y overflow-visible select-none"
                   >
                     {monthLabels.map((month) => (
