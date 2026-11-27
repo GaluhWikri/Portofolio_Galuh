@@ -159,21 +159,22 @@ export function stampHeat(
   return touched;
 }
 
-/** One step of the click ripple, `progress` from 0 to 1. */
+/** One step of the click ripple, `progress` from 0 to 1; `reach` is the radius in cells at the end. */
 export function rippleHeat(
   field: PixelField,
   column: number,
   row: number,
   progress: number,
+  reach = 11,
 ): boolean {
   const { columns, rows, heat } = field;
-  const radius = 11 * (1 - (1 - progress) * (1 - progress));
-  const reach = Math.ceil(radius + 2);
+  const radius = reach * (1 - (1 - progress) * (1 - progress));
+  const span = Math.ceil(radius + 2);
   const strength = 1 - progress * 0.4;
   let touched = false;
 
-  for (let r = Math.max(0, Math.floor(row - reach)); r < Math.min(rows, row + reach); r++) {
-    for (let c = Math.max(0, Math.floor(column - reach)); c < Math.min(columns, column + reach); c++) {
+  for (let r = Math.max(0, Math.floor(row - span)); r < Math.min(rows, row + span); r++) {
+    for (let c = Math.max(0, Math.floor(column - span)); c < Math.min(columns, column + span); c++) {
       const off = Math.abs(Math.hypot(c + 0.5 - column, r + 0.5 - row) - radius);
       if (off > 1.1) continue;
       const value = strength * (1 - off / 1.6);

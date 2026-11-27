@@ -5,6 +5,7 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { TrackballControls, Billboard, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import useIsMobile from '@/app/hooks/useIsMobile';
+import { SHOCKWAVE_EVENT, type ShockwaveDetail } from '../PixelCursor/impact';
 
 interface SkillItem {
     name: string;
@@ -15,6 +16,17 @@ interface SkillItem {
 // kegagalan ikut di-cache supaya 404 tidak dihantam berulang tiap render. Entri dibatasi jumlah
 // ikon unik (~36), jadi tidak menumpuk di GPU.
 const texCache = new Map<string, THREE.Texture | null>();
+
+/**
+ * The last blast, read straight from the frame loop so the jolt costs no re-render.
+ * Each badge measures how far the front still has to travel to reach it, so the
+ * cards shudder in the order the wave passes them, not all at once.
+ */
+let blast: { x: number; y: number; at: number; speed: number } | null = null;
+/** how long a badge keeps shuddering once the front arrives */
+const JOLT_MS = 520;
+/** how far the nearest card is thrown, in screen px */
+const JOLT_PX = 16;
 
 const muatTekstur = (url: string) =>
     new Promise<THREE.Texture | null>((resolve) => {
@@ -109,12 +121,51 @@ const SkillBadge = ({ icon, name, position, size }: { icon: string; name: string
 
     const groupRef = useRef<THREE.Group>(null);
     const [hovered, setHovered] = useState(false);
+    /** eased hover scale, so the blast's pop can ride on top of it */
+    const scaleRef = useRef(1);
+    const world = useRef(new THREE.Vector3());
+    const ndc = useRef(new THREE.Vector3());
 
-    useFrame(() => {
-        if (groupRef.current) {
-            const s = hovered ? 1.25 : 1.0;
-            groupRef.current.scale.lerp(new THREE.Vector3(s, s, s), 0.15);
+    useFrame((state, delta) => {
+        const group = groupRef.current;
+        if (!group) return;
+
+        const target = hovered ? 1.25 : 1;
+        scaleRef.current += (target - scaleRef.current) * Math.min(1, delta * 10);
+
+        // the blast throws the card away from its epicentre in screen space; a
+        // Billboard faces the camera, so screen x/y map straight onto local x/y
+        let offsetX = 0;
+        let offsetY = 0;
+        let pop = 0;
+        if (blast) {
+            group.getWorldPosition(world.current);
+            ndc.current.copy(world.current).project(state.camera);
+            const screenX = ((ndc.current.x + 1) / 2) * state.size.width;
+            const screenY = ((1 - ndc.current.y) / 2) * state.size.height;
+            const distance = Math.hypot(screenX - blast.x, screenY - blast.y);
+            const elapsed = performance.now() - blast.at - (distance / blast.speed) * 1000;
+            if (elapsed > 0 && elapsed < JOLT_MS) {
+                const u = elapsed / JOLT_MS;
+                // damped spring: starts at 1, overshoots past zero, settles at 0
+                const spring = Math.exp(-5 * u) * Math.cos(Math.PI * 2 * 1.25 * u);
+                const camera = state.camera as THREE.PerspectiveCamera;
+                // px → world units at this card's depth, so every card moves the same on screen
+                const worldPerPx =
+                    (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.distanceTo(world.current)) /
+                    state.size.height;
+                const amplitude = JOLT_PX * worldPerPx;
+                const dirX = distance < 1 ? 0 : (screenX - blast.x) / distance;
+                const dirY = distance < 1 ? -1 : (screenY - blast.y) / distance;
+                offsetX = dirX * amplitude * spring;
+                offsetY = -dirY * amplitude * spring;
+                pop = 0.06 * spring;
+            }
         }
+
+        group.position.set(offsetX, offsetY, 0);
+        const scale = scaleRef.current * (1 + pop);
+        group.scale.set(scale, scale, scale);
     });
 
     return (
@@ -274,6 +325,18 @@ const SkillGlobeGroup = ({ skills, radius, formation }: { skills: SkillItem[]; r
 
 export default function PhysicsSkills({ skills, formation = 'globe' }: { skills: SkillItem[]; formation?: 'globe' | 'ring' }) {
     const isMobile = useIsMobile();
+
+    // the globe takes the same blast the DOM cards do: every badge measures its own
+    // distance to the front, so the cards shudder in the order the wave passes them
+    useEffect(() => {
+        const onBlast = (event: Event) => {
+            const detail = (event as CustomEvent<ShockwaveDetail>).detail;
+            if (!detail) return;
+            blast = { x: detail.x, y: detail.y, at: performance.now(), speed: detail.speed };
+        };
+        window.addEventListener(SHOCKWAVE_EVENT, onBlast);
+        return () => window.removeEventListener(SHOCKWAVE_EVENT, onBlast);
+    }, []);
 
     if (skills.length === 0) return <div>No skills data</div>;
 

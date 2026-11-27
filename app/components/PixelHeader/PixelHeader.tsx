@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { SHOCKWAVE_EVENT, type ShockwaveDetail } from '../PixelCursor/impact';
 import {
   HEAT_PALETTE,
   createPixelField,
@@ -159,6 +160,36 @@ export default function PixelHeader({ className = '' }: { className?: string }) 
       requestAnimationFrame(ripple);
     };
 
+    /**
+     * The blast reaches the header the same way a click there would, but bigger: a
+     * heat ring spreads from the point of the header nearest the hold (so a hold
+     * anywhere below still hits it from that side), its reach growing with the
+     * charge, and the field's own drift carries the heat away afterwards.
+     */
+    const onShockwave = (event: Event) => {
+      if (reduced.matches) return;
+      const detail = (event as CustomEvent<ShockwaveDetail>).detail;
+      if (!detail) return;
+      const box = host.getBoundingClientRect();
+      if (box.bottom < 0 || box.top > window.innerHeight) return;
+      const entryX = Math.min(Math.max(detail.x, box.left), box.right);
+      const entryY = Math.min(Math.max(detail.y, box.top), box.bottom);
+      const point = {
+        column: (entryX - box.left) / field.cellSize,
+        row: (entryY - box.top) / field.cellSize,
+      };
+      const reach = 11 + 12 * detail.charge;
+      const duration = 520 + 260 * detail.charge;
+      const start = performance.now();
+      const ripple = (now: number) => {
+        const progress = Math.min(1, (now - start) / duration);
+        rippleHeat(field, point.column, point.row, progress, reach);
+        schedule();
+        if (progress < 1) requestAnimationFrame(ripple);
+      };
+      requestAnimationFrame(ripple);
+    };
+
     const onLeave = () => {
       lastColumn = null;
       lastRow = null;
@@ -193,6 +224,7 @@ export default function PixelHeader({ className = '' }: { className?: string }) 
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener(SHOCKWAVE_EVENT, onShockwave);
     document.documentElement.addEventListener('mouseleave', onLeave);
     document.addEventListener('visibilitychange', onVisibility);
     reduced.addEventListener('change', schedule);
@@ -206,6 +238,7 @@ export default function PixelHeader({ className = '' }: { className?: string }) 
       resizeObserver?.disconnect();
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener(SHOCKWAVE_EVENT, onShockwave);
       document.documentElement.removeEventListener('mouseleave', onLeave);
       document.removeEventListener('visibilitychange', onVisibility);
       reduced.removeEventListener('change', schedule);

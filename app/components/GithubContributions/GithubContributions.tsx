@@ -369,6 +369,8 @@ export default function GithubContributions({
 
     let quietUntil = 0;
     const onEnter = (event: PointerEvent) => {
+      // a real pointer takes the graph over from the blast's spotlight
+      endBlast();
       if (event.pointerType !== 'mouse' || performance.now() < quietUntil) return;
       quietUntil = performance.now() + EDGE_COOLDOWN_MS;
       const { col, row } = under(event);
@@ -424,22 +426,55 @@ export default function GithubContributions({
     };
 
     /**
-     * The blast's front reaches the graph `delay` ms after release: the graph takes the
-     * hit as if the pointer had arrived, so the days it passes over ripple and light up
-     * while the card itself is still being thrown around it.
+     * The blast lights the graph the way the pointer would: the front arrives at the
+     * day nearest the hold, that day lifts with the spotlight on it, the heat wave
+     * spreads from there, and a moment later the pointer "leaves" so it all settles.
+     * The entry point follows the hold, so the reaction comes from the cursor's side
+     * of the card instead of always starting in the middle.
      */
+    let blastAt = 0;
+    let blastOut = 0;
+    const endBlast = () => {
+      window.clearTimeout(blastAt);
+      window.clearTimeout(blastOut);
+      blastAt = 0;
+      blastOut = 0;
+    };
+
     const onShockwave = (event: Event) => {
       const detail = (event as CustomEvent<ShockwaveDetail>).detail;
       if (!detail || reduced) return;
       const box = svg.getBoundingClientRect();
-      const reach = arrivalMs(Math.hypot(box.left + box.width / 2 - detail.x, box.top + box.height / 2 - detail.y), detail.speed);
       // only when the card is on screen and the front can reach it in this pass
       if (box.bottom < 0 || box.top > window.innerHeight) return;
-      window.setTimeout(() => {
-        ripple(Math.floor(columns / 2), 3, 'sweep');
-        ripple(1, 3, 'click');
-        ripple(columns - 2, 3, 'click');
+
+      // where the blast meets the graph: the nearest point of the card to the hold
+      const entryX = Math.min(Math.max(detail.x, box.left), box.right);
+      const entryY = Math.min(Math.max(detail.y, box.top), box.bottom);
+      const viewBox = svg.viewBox.baseVal;
+      const { col, row } = gridCell(
+        ((entryX - box.left) / box.width) * viewBox.width,
+        ((entryY - box.top) / box.height) * viewBox.height,
+        columns,
+      );
+      const reach = arrivalMs(Math.hypot(entryX - detail.x, entryY - detail.y), detail.speed);
+
+      endBlast();
+      blastAt = window.setTimeout(() => {
+        // the front lands: same state as the pointer entering at that day
+        spot.col = col + 0.5;
+        spot.row = row + 0.5;
+        spot.target = 1;
+        selected = byPosition.get(`${col},${row}`) ?? null;
+        ripple(col, row, 'edge');
         raf ||= requestAnimationFrame(frame);
+
+        // and leaves again, so the spotlight fades instead of sticking to the card
+        blastOut = window.setTimeout(() => {
+          spot.target = 0;
+          selected = null;
+          raf ||= requestAnimationFrame(frame);
+        }, 560);
       }, Math.max(0, reach));
     };
 
@@ -471,6 +506,7 @@ export default function GithubContributions({
       svg.removeEventListener('pointerdown', onDown);
       svg.removeEventListener('pointerleave', onLeave);
       window.removeEventListener(SHOCKWAVE_EVENT, onShockwave);
+      endBlast();
       layer.remove();
       for (const cell of cells) {
         cell.el.style.transform = '';
