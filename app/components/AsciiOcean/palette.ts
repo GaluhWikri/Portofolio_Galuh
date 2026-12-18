@@ -1,10 +1,10 @@
 /**
  * Colours for the ASCII ocean.
  *
- * Upstream is built for a black sea. The portfolio is a light sheet with a heat
- * palette in its pixel header, so this palette lifts the same shading onto paper
- * and tints every shark with the site's own colours: indigo, violet, red, orange
- * and sun yellow. Everything the renderer paints comes from here.
+ * Upstream is built for a black sea. The portfolio is a light sheet, and the
+ * footer's night-beach pixel field sets the palette: deep navy sky, blue sea,
+ * teal waves, aqua foam, sand and moon gold. The hero ocean lifts those same
+ * tones onto paper so the two pixel fields read as one coastline.
  */
 export interface OceanPalette {
   /** Canvas base fill. */
@@ -36,29 +36,29 @@ export interface OceanPalette {
   accents: string[];
 }
 
-/** Ink on paper, tinted with the pixel header's heat palette. */
+/** Ink on paper, tinted with the footer's night-beach palette. */
 export const PAPER: OceanPalette = {
   sea: "#ffffff",
-  grid: "rgba(17,17,17,0.05)",
+  grid: "rgba(7,11,28,0.05)",
   dots: [
-    [67, 56, 202],
-    [124, 92, 250],
-    [229, 72, 77],
-    [255, 122, 40],
-    [255, 196, 60],
+    [16, 43, 82],
+    [23, 88, 120],
+    [38, 140, 156],
+    [155, 231, 255],
+    [255, 210, 122],
   ],
   ambient: false,
   dotAlpha: 1,
-  fish: [88, 70, 190],
+  fish: [45, 88, 143],
   // A brighter base than the greyscale version: the species tints need headroom
   // to show as colour rather than as a grey wash.
   skin: [118, 228],
-  ink: ["#150F33", "#2A1C4D"],
-  highlight: "#FFF4C9",
+  ink: ["#070B1C", "#152656"],
+  highlight: "#FFE08A",
   edge: [78, 168],
   heat: [
-    [255, 122, 40],
-    [229, 72, 77],
+    [255, 210, 122],
+    [214, 168, 106],
   ],
-  accents: ["#FFC43C", "#FF7A28", "#E5484D", "#7C5CFA", "#4338CA", "#1E1B4B", "#FFE9A8"],
+  accents: ["#FFD27A", "#F0C680", "#D6A86A", "#5FE0D6", "#9BE7FF", "#2D588F", "#FFE28F"],
 };

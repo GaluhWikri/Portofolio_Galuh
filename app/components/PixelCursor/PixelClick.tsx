@@ -378,7 +378,7 @@ function shake(amplitude: number) {
 function flash(x: number, y: number) {
   const el = document.createElement('div');
   el.setAttribute('aria-hidden', 'true');
-  el.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:9996;background:radial-gradient(circle at ${x}px ${y}px,#FFFFFF 0%,#FFC43C 70%);opacity:0`;
+  el.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:9996;background:radial-gradient(circle at ${x}px ${y}px,#FFFFFF 0%,#FFD27A 70%);opacity:0`;
   document.body.appendChild(el);
   const done = () => el.remove();
   const animation = el.animate([{ opacity: 0.15 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' });

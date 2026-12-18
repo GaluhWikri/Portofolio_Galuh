@@ -4,7 +4,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Image from 'next/image';
-import { ArrowUpRight, Download, Mail, ExternalLink, Check, MapPin, Phone, Menu, X, Code, Layers, Puzzle, Network, Wrench, LayoutGrid } from 'lucide-react';
+import { ArrowUpRight, Download, Mail, ExternalLink, Check, Menu, X, Code, Layers, Puzzle, Network, Wrench, LayoutGrid } from 'lucide-react';
 import AsciiOcean from './components/AsciiOcean/AsciiOcean';
 import ClientOnly from './components/ClientOnly';
 import dynamic from 'next/dynamic';
@@ -20,6 +20,7 @@ import PixelClick from './components/PixelCursor/PixelClick';
 import { PixelGlyph } from './components/PixelIcon/PixelIcon';
 import { NAV_GLYPHS, SOCIAL_GLYPHS } from './components/PixelIcon/glyphs';
 import PixelHeader from './components/PixelHeader/PixelHeader';
+import Footer from './components/Footer/Footer';
 
 // Interfaces
 interface Project {
@@ -96,21 +97,21 @@ const NeoProjectCard = ({
 
     return (
         <motion.div
-            className="project-card group"
+            className="project-card group flex h-full flex-col"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: index * 0.05 }}
             onClick={onClick}
         >
             {project.imgSrc && !hasError ? (
-                <div className="relative w-full aspect-[16/10] overflow-hidden bg-white">
+                <div className="relative w-full aspect-[16/10] shrink-0 overflow-hidden bg-white">
                     <Image
                         key={direct ? 'direct' : 'optimized'}
                         src={project.imgSrc}
                         alt={project.title}
                         fill
                         unoptimized={direct}
-                        sizes="(max-width: 768px) 100vw, 50vw"
+                        sizes="(max-width: 640px) 100vw, (max-width: 1279px) 50vw, 33vw"
                         className={`project-image object-cover transition-all duration-500 group-hover:scale-105 ${isLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-105'
                             }`}
                         onLoad={() => setIsLoaded(true)}
@@ -137,7 +138,7 @@ const NeoProjectCard = ({
                 </div>
             ) : (
                 // Fallback UI when image fails or is missing
-                <div className="relative w-full aspect-[16/10] overflow-hidden bg-white border-b-3 border-black flex items-center justify-center p-6">
+                <div className="relative w-full aspect-[16/10] shrink-0 overflow-hidden bg-white border-b-3 border-black flex items-center justify-center p-6">
                     <div className="text-center">
                         <div className="w-16 h-16 mx-auto mb-4 bg-white border-2 border-black flex items-center justify-center shadow-[4px_4px_0px_#000]">
                             <span className="text-2xl font-black">{project.title.charAt(0)}</span>
@@ -155,11 +156,14 @@ const NeoProjectCard = ({
             <div className="project-content">
                 <h3 className="project-title">{project.title}</h3>
                 <div className="project-tags">
-                    {project.tech.map((t) => (
-                        <span key={t} className="project-tag">
+                    {project.tech.slice(0, project.tech.length > 3 ? 2 : 3).map((t) => (
+                        <span key={t} className="project-tag" title={t}>
                             {t}
                         </span>
                     ))}
+                    {project.tech.length > 3 && (
+                        <span className="project-tag project-tag-more">+{project.tech.length - 2}</span>
+                    )}
                 </div>
             </div>
 
@@ -174,6 +178,7 @@ export default function ClientHomePage({ data }: { data: any }) {
     const [showCv, setShowCv] = useState(false);
     const [copied, setCopied] = useState(false);
     const [isImageLoading, setIsImageLoading] = useState(false);
+    const [modalImageError, setModalImageError] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [skillMode, setSkillMode] = useState<'grid' | 'physics'>('physics');
     const [skillFilter, setSkillFilter] = useState<SkillFilter>('ALL');
@@ -228,8 +233,20 @@ export default function ClientHomePage({ data }: { data: any }) {
             frame = 0;
             const st = content.scrollTop;
 
-            const probe = st + 200;
-            const current = offsets.find((section) => probe >= section.top && probe < section.bottom);
+            // the last section is often shorter than the viewport, so the content can never
+            // scroll far enough for the probe to land inside it: once the panel is at the
+            // bottom, that last section is the active one
+            const atBottom = st + content.clientHeight >= content.scrollHeight - 2;
+            if (atBottom && offsets.length) {
+                const last = offsets[offsets.length - 1].id;
+                setActiveSection((previous) => (previous === last ? previous : last));
+                return;
+            }
+
+            const probe = st + Math.min(200, content.clientHeight * 0.3);
+            const current =
+                offsets.find((section) => probe >= section.top && probe < section.bottom) ??
+                [...offsets].reverse().find((section) => probe >= section.top);
             if (current) setActiveSection((previous) => (previous === current.id ? previous : current.id));
         };
 
@@ -271,21 +288,31 @@ export default function ClientHomePage({ data }: { data: any }) {
 
     // Project click handler
     const handleProjectClick = (project: Project) => {
-        if (project.category === 'WEB') {
-            setIsImageLoading(true);
+        setModalImageError(false);
+
+        // Both WEB and UI/UX open the detail modal so the preview image is visible.
+        if (project.imgSrc || project.category === 'WEB') {
+            setIsImageLoading(Boolean(project.imgSrc));
             setSelectedProject(project);
             return;
         }
 
         if (project.link) {
             window.open(project.link, '_blank');
-            return;
-        }
-        if (project.imgSrc) {
-            setIsImageLoading(true);
-            setSelectedProject(project);
         }
     };
+
+    // Close project modal with Escape
+    useEffect(() => {
+        if (!selectedProject) return;
+
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setSelectedProject(null);
+        };
+
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [selectedProject]);
 
     // Copy email handler
     const handleCopyEmail = () => {
@@ -627,7 +654,7 @@ export default function ClientHomePage({ data }: { data: any }) {
                                         animate={{ opacity: 1 }}
                                         exit={{ opacity: 0 }}
                                         transition={{ duration: 0.2 }}
-                                        className="grid grid-cols-1 md:grid-cols-2 gap-6"
+                                        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6"
                                     >
                                         {projects
                                             .filter((project: Project) => activeTab === 'ALL' || project.category === activeTab)
@@ -785,155 +812,108 @@ export default function ClientHomePage({ data }: { data: any }) {
                                 transition={{ duration: 0.6 }}
                                 className="w-full"
                             >
-                                {/* Header - GET IN TOUCH */}
-                                <div className="contact-header">
-                                    <h2 className="contact-header-title">
-                                        HIRE ME TO UNLOCK <br />MY FULL POTENTIAL_
-                                    </h2>
-                                </div>
-
-                                {/* Content Grid */}
+                                {/* Content Grid: message form on the left, closing footer box on the right */}
                                 <div className="contact-grid">
-                                    {/* Left - Send Message Form */}
+                                    {/* Left Column - Send Message Form */}
+                                    <div className="contact-left-column">
                                     <div className="contact-form-card">
-                                        <h3 className="contact-card-title">SEND MESSAGE_</h3>
-                                        <div className="contact-card-divider"></div>
-
-                                        <form className="contact-form" onSubmit={async (e) => {
-                                            e.preventDefault();
-                                            if (formStatus === 'loading') return;
-
-                                            setFormStatus('loading');
-                                            setFormMessage('');
-
-                                            try {
-                                                const response = await fetch('/api/send-email', {
-                                                    method: 'POST',
-                                                    headers: { 'Content-Type': 'application/json' },
-                                                    body: JSON.stringify(formData),
-                                                });
-
-                                                const result = await response.json();
-
-                                                if (response.ok) {
-                                                    setFormStatus('success');
-                                                    setFormMessage('Pesan berhasil dikirim! 🎉');
-                                                    setFormData({ name: '', email: '', message: '' });
-                                                    setTimeout(() => setFormStatus('idle'), 5000);
-                                                } else {
-                                                    setFormStatus('error');
-                                                    setFormMessage(result.error || 'Gagal mengirim pesan');
-                                                }
-                                            } catch (error) {
-                                                setFormStatus('error');
-                                                setFormMessage('Terjadi kesalahan. Silakan coba lagi.');
-                                            }
-                                        }}>
-                                            <div className="form-group">
-                                                <label className="form-label">NAME</label>
-                                                <input
-                                                    type="text"
-                                                    placeholder="Your name..."
-                                                    className="form-input"
-                                                    value={formData.name}
-                                                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                                    required
-                                                    disabled={formStatus === 'loading'}
-                                                />
-                                            </div>
-
-                                            <div className="form-group">
-                                                <label className="form-label">EMAIL</label>
-                                                <input
-                                                    type="email"
-                                                    placeholder="your@email.com"
-                                                    className="form-input"
-                                                    value={formData.email}
-                                                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                                    required
-                                                    disabled={formStatus === 'loading'}
-                                                />
-                                            </div>
-
-                                            <div className="form-group">
-                                                <label className="form-label">MESSAGE</label>
-                                                <textarea
-                                                    placeholder="Your message..."
-                                                    className="form-textarea"
-                                                    rows={5}
-                                                    value={formData.message}
-                                                    onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                                                    required
-                                                    disabled={formStatus === 'loading'}
-                                                ></textarea>
-                                            </div>
-
-                                            {/* Status Message */}
-                                            {formMessage && (
-                                                <div className={`form-status ${formStatus === 'success' ? 'success' : 'error'}`}>
-                                                    {formMessage}
-                                                </div>
-                                            )}
-
-                                            <button
-                                                type="submit"
-                                                className="send-button"
-                                                disabled={formStatus === 'loading'}
-                                            >
-                                                {formStatus === 'loading' ? (
-                                                    <>
-                                                        <span className="loading-spinner"></span>
-                                                        <span>SENDING...</span>
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <Mail size={18} />
-                                                        <span>SEND MESSAGE</span>
-                                                    </>
-                                                )}
-                                            </button>
-                                        </form>
-                                    </div>
-
-                                    {/* Right Column */}
-                                    <div className="contact-right-column">
-                                        {/* Contact Info Card */}
-                                        <div className="contact-info-card">
-                                            <h3 className="contact-info-title">CONTACT INFO_</h3>
-                                            <div className="contact-info-divider"></div>
-
-                                            <div className="contact-info-list">
-                                                <div className="contact-info-item">
-                                                    <MapPin size={18} />
-                                                    <span>{contact.location}</span>
-                                                </div>
-                                                <div className="contact-info-item">
-                                                    <Mail size={18} />
-                                                    <span>{contact.email}</span>
-                                                </div>
-                                                <div className="contact-info-item">
-                                                    <Phone size={18} />
-                                                    <span>{contact.phone}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* Social Links Card */}
-                                        <div className="social-links-card">
-                                            <h3 className="contact-card-title">SOCIAL LINKS_</h3>
+                                            <h3 className="contact-card-title">SEND MESSAGE_</h3>
                                             <div className="contact-card-divider"></div>
 
-                                            <div className="social-links-grid">
-                                                <a href={socials.github} target="_blank" rel="noopener noreferrer" className="social-link-box">
-                                                    <PixelGlyph rows={SOCIAL_GLYPHS.github} size={24} />
-                                                </a>
-                                                <a href={socials.linkedin} target="_blank" rel="noopener noreferrer" className="social-link-box">
-                                                    <PixelGlyph rows={SOCIAL_GLYPHS.linkedin} size={24} />
-                                                </a>
-                                                <a href={socials.instagram} target="_blank" rel="noopener noreferrer" className="social-link-box">
-                                                    <PixelGlyph rows={SOCIAL_GLYPHS.instagram} size={24} />
-                                                </a>
-                                            </div>
+                                            <form className="contact-form" onSubmit={async (e) => {
+                                                e.preventDefault();
+                                                if (formStatus === 'loading') return;
+
+                                                setFormStatus('loading');
+                                                setFormMessage('');
+
+                                                try {
+                                                    const response = await fetch('/api/send-email', {
+                                                        method: 'POST',
+                                                        headers: { 'Content-Type': 'application/json' },
+                                                        body: JSON.stringify(formData),
+                                                    });
+
+                                                    const result = await response.json();
+
+                                                    if (response.ok) {
+                                                        setFormStatus('success');
+                                                        setFormMessage('Pesan berhasil dikirim! 🎉');
+                                                        setFormData({ name: '', email: '', message: '' });
+                                                        setTimeout(() => setFormStatus('idle'), 5000);
+                                                    } else {
+                                                        setFormStatus('error');
+                                                        setFormMessage(result.error || 'Gagal mengirim pesan');
+                                                    }
+                                                } catch (error) {
+                                                    setFormStatus('error');
+                                                    setFormMessage('Terjadi kesalahan. Silakan coba lagi.');
+                                                }
+                                            }}>
+                                                <div className="form-group">
+                                                    <label className="form-label">NAME</label>
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Your name..."
+                                                        className="form-input"
+                                                        value={formData.name}
+                                                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                                        required
+                                                        disabled={formStatus === 'loading'}
+                                                    />
+                                                </div>
+
+                                                <div className="form-group">
+                                                    <label className="form-label">EMAIL</label>
+                                                    <input
+                                                        type="email"
+                                                        placeholder="your@email.com"
+                                                        className="form-input"
+                                                        value={formData.email}
+                                                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                                                        required
+                                                        disabled={formStatus === 'loading'}
+                                                    />
+                                                </div>
+
+                                                <div className="form-group form-group-message">
+                                                    <label className="form-label">MESSAGE</label>
+                                                    <textarea
+                                                        placeholder="Your message..."
+                                                        className="form-textarea"
+                                                        rows={5}
+                                                        value={formData.message}
+                                                        onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                                                        required
+                                                        disabled={formStatus === 'loading'}
+                                                    ></textarea>
+                                                </div>
+
+                                                {/* Status Message */}
+                                                {formMessage && (
+                                                    <div className={`form-status ${formStatus === 'success' ? 'success' : 'error'}`}>
+                                                        {formMessage}
+                                                    </div>
+                                                )}
+
+                                                <button
+                                                    type="submit"
+                                                    className="send-button"
+                                                    disabled={formStatus === 'loading'}
+                                                >
+                                                    {formStatus === 'loading' ? (
+                                                        <>
+                                                            <span className="loading-spinner"></span>
+                                                            <span>SENDING...</span>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Mail size={18} />
+                                                            <span>SEND MESSAGE</span>
+                                                        </>
+                                                    )}
+                                                </button>
+                                            </form>
                                         </div>
 
                                         {/* Available for Work */}
@@ -942,11 +922,9 @@ export default function ClientHomePage({ data }: { data: any }) {
                                             <span className="available-text">AVAILABLE FOR WORK</span>
                                         </div>
                                     </div>
-                                </div>
 
-                                {/* Footer */}
-                                <div className="contact-footer">
-                                    <p>© {new Date().getFullYear()} Galuh Wikri. All rights reserved.</p>
+                                    {/* Right Column - Footer: headline, contact links and lava strip */}
+                                    <Footer email={contact.email} location={contact.location} phone={contact.phone} socials={socials} />
                                 </div>
                             </motion.div>
                         </section>
@@ -1022,44 +1000,102 @@ export default function ClientHomePage({ data }: { data: any }) {
 
             {/* Project Modal */}
             <AnimatePresence>
-                {
-                    selectedProject && (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            className="modal-overlay"
+                {selectedProject && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="modal-overlay"
+                        onClick={() => setSelectedProject(null)}
+                    >
+                        <button
                             onClick={() => setSelectedProject(null)}
+                            className="modal-close"
+                            aria-label="Close project detail"
                         >
-                            <button
-                                onClick={() => setSelectedProject(null)}
-                                className="modal-close"
-                                aria-label="Close"
-                            >
-                                ×
-                            </button>
-                            <motion.div
-                                initial={{ scale: 0.9, y: 50 }}
-                                animate={{ scale: 1, y: 0 }}
-                                exit={{ scale: 0.9, y: 50 }}
-                                className="modal-content p-0 overflow-y-auto modal-scrollbar bg-white border-4 border-black shadow-[8px_8px_0px_#000]"
-                                style={{ maxHeight: '85vh', maxWidth: '800px', width: '90%' }}
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <div className="p-5 sm:p-8 border-b-4 border-black">
-                                    <h2 className="text-2xl sm:text-4xl font-black uppercase mb-4 tracking-tight break-words">{selectedProject.title}</h2>
-                                    <div className="flex flex-wrap gap-2 mb-6">
-                                        {selectedProject.tech.map((t) => (
-                                            <span key={t} className="project-tag px-4 py-2 bg-gray-100 border-2 border-black font-bold text-sm uppercase shadow-[2px_2px_0px_#000]">{t}</span>
-                                        ))}
-                                    </div>
-                                    
-                                    {selectedProject.description && (
-                                        <div className="mb-6 p-4 sm:p-5 bg-gray-100 border-2 border-black border-dashed">
-                                            <p className="text-black text-base sm:text-lg leading-relaxed font-medium">{selectedProject.description}</p>
+                            ×
+                        </button>
+                        <motion.div
+                            initial={{ scale: 0.9, y: 50 }}
+                            animate={{ scale: 1, y: 0 }}
+                            exit={{ scale: 0.9, y: 50 }}
+                            className="modal-content project-modal modal-scrollbar bg-white border-4 border-black shadow-[8px_8px_0px_#000]"
+                            onClick={(e) => e.stopPropagation()}
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="project-modal-title"
+                        >
+                            {/* Preview image comes first */}
+                            {selectedProject.imgSrc && (
+                                <div className={`project-modal-media ${selectedProject.category === 'UI/UX' ? 'project-modal-media-full' : ''}`}>
+                                    {isImageLoading && !modalImageError && (
+                                        <div className="absolute inset-0 flex items-center justify-center bg-gray-100 z-10">
+                                            <div className="w-12 h-12 border-4 border-gray-300 border-t-black rounded-full animate-spin" />
                                         </div>
                                     )}
-                                    
+                                    {modalImageError ? (
+                                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gray-100 p-6 text-center">
+                                            <div className="w-16 h-16 bg-white border-2 border-black flex items-center justify-center shadow-[4px_4px_0px_#000]">
+                                                <span className="text-2xl font-black">{selectedProject.title.charAt(0)}</span>
+                                            </div>
+                                            <p className="font-bold text-gray-400 uppercase tracking-widest text-xs">Preview Unavailable</p>
+                                        </div>
+                                    ) : selectedProject.category === 'UI/UX' ? (
+                                        <Image
+                                            src={selectedProject.imgSrc}
+                                            alt={selectedProject.title}
+                                            width={1200}
+                                            height={800}
+                                            sizes="(max-width: 767px) 100vw, 900px"
+                                            className={`w-full h-auto transition-opacity duration-300 ${isImageLoading ? 'opacity-0' : 'opacity-100'}`}
+                                            onLoad={() => setIsImageLoading(false)}
+                                            onError={() => {
+                                                setModalImageError(true);
+                                                setIsImageLoading(false);
+                                            }}
+                                            priority
+                                        />
+                                    ) : (
+                                        <Image
+                                            src={selectedProject.imgSrc}
+                                            alt={selectedProject.title}
+                                            fill
+                                            sizes="(max-width: 767px) 100vw, 900px"
+                                            className={`object-cover object-top transition-opacity duration-300 ${isImageLoading ? 'opacity-0' : 'opacity-100'}`}
+                                            onLoad={() => setIsImageLoading(false)}
+                                            onError={() => {
+                                                setModalImageError(true);
+                                                setIsImageLoading(false);
+                                            }}
+                                            priority
+                                        />
+                                    )}
+                                </div>
+                            )}
+
+                            {/* Details below the preview */}
+                            <div className="project-modal-body">
+                                <div className="flex flex-wrap items-center gap-3 mb-3">
+                                    <span className="inline-block px-3 py-1.5 bg-black text-white border-2 border-black text-xs font-black uppercase tracking-widest shadow-[2px_2px_0px_#000]">
+                                        {selectedProject.category}
+                                    </span>
+                                </div>
+                                <h2 id="project-modal-title" className="text-2xl sm:text-3xl lg:text-4xl font-black uppercase mb-4 tracking-tight break-words">
+                                    {selectedProject.title}
+                                </h2>
+                                <div className="flex flex-wrap gap-2 mb-6">
+                                    {selectedProject.tech.map((t) => (
+                                        <span key={t} className="project-tag px-4 py-2 bg-gray-100 border-2 border-black font-bold text-sm uppercase shadow-[2px_2px_0px_#000]">{t}</span>
+                                    ))}
+                                </div>
+
+                                {selectedProject.description && (
+                                    <div className="mb-6 p-4 sm:p-5 bg-gray-100 border-2 border-black border-dashed">
+                                        <p className="text-black text-base sm:text-lg leading-relaxed font-medium">{selectedProject.description}</p>
+                                    </div>
+                                )}
+
+                                {(selectedProject.link || selectedProject.github) && (
                                     <div className="flex flex-col sm:flex-row gap-4">
                                         {selectedProject.link && (
                                             <a href={selectedProject.link} target="_blank" rel="noopener noreferrer" className="neo-button flex-1 justify-center py-4 text-lg">
@@ -1067,43 +1103,18 @@ export default function ClientHomePage({ data }: { data: any }) {
                                                 <span>View Live Project</span>
                                             </a>
                                         )}
-                                        {selectedProject.github ? (
+                                        {selectedProject.github && (
                                             <a href={selectedProject.github} target="_blank" rel="noopener noreferrer" className="neo-button neo-button-dark flex-1 justify-center py-4 text-lg">
                                                 <PixelGlyph rows={SOCIAL_GLYPHS.github} size={20} />
                                                 <span>Github Source</span>
                                             </a>
-                                        ) : (
-                                            <button disabled className="neo-button flex-1 justify-center py-4 text-lg bg-gray-100 text-[#5E5E5E] border-[#D4D4D4] cursor-not-allowed" title="Tambahkan link github di Supabase">
-                                                <PixelGlyph rows={SOCIAL_GLYPHS.github} size={20} />
-                                                <span>Github Source</span>
-                                            </button>
                                         )}
                                     </div>
-                                </div>
-                                {selectedProject.imgSrc && (
-                                    <div className="relative w-full bg-white p-3 sm:p-6 flex justify-center">
-                                        <div className="w-full border-4 border-black shadow-[6px_6px_0px_#000] overflow-hidden bg-white relative">
-                                            {isImageLoading && (
-                                                <div className="absolute inset-0 flex items-center justify-center bg-white z-10">
-                                                    <div className="w-12 h-12 border-4 border-gray-300 border-t-black rounded-full animate-spin" />
-                                                </div>
-                                            )}
-                                            <Image
-                                                src={selectedProject.imgSrc}
-                                                alt={selectedProject.title}
-                                                width={1200}
-                                                height={800}
-                                                className={`w-full h-auto transition-opacity duration-300 ${isImageLoading ? 'opacity-0' : 'opacity-100'}`}
-                                                onLoad={() => setIsImageLoading(false)}
-                                                priority
-                                            />
-                                        </div>
-                                    </div>
                                 )}
-                            </motion.div>
+                            </div>
                         </motion.div>
-                    )
-                }
+                    </motion.div>
+                )}
             </AnimatePresence >
 
             {/* Copy Toast */}

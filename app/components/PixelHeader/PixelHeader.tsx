@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { SHOCKWAVE_EVENT, type ShockwaveDetail } from '../PixelCursor/impact';
 import {
-  HEAT_PALETTE,
+  SKY_PALETTE,
   createPixelField,
   rippleHeat,
   stampHeat,
@@ -17,8 +17,9 @@ const TIME_STEP = 0.02;
 const HEAT_DECAY = 0.965;
 
 /**
- * The heat field at the top of the home page. It drifts on its own, stamps
- * heat under the pixel cursor, and ripples where the page is clicked.
+ * The night-sky pixel field at the top of the home page, matching the footer's
+ * sky: drifting bands, twinkling stars, a crescent moon and the odd meteor. It
+ * stamps heat under the pixel cursor and ripples where the page is clicked.
  */
 export default function PixelHeader({ className = '' }: { className?: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -44,8 +45,10 @@ export default function PixelHeader({ className = '' }: { className?: string }) 
 
     const draw = () => {
       const { columns, rows, cellSize, bucket } = field;
-      ctx.clearRect(0, 0, width, height);
-      for (let level = 0; level < HEAT_PALETTE.length; level++) {
+      // The gaps between cells stay night navy instead of showing white paper.
+      ctx.fillStyle = SKY_PALETTE[0];
+      ctx.fillRect(0, 0, width, height);
+      for (let level = 0; level < SKY_PALETTE.length; level++) {
         ctx.beginPath();
         for (let i = 0; i < columns * rows; i++) {
           if (bucket[i] !== level) continue;
@@ -53,7 +56,7 @@ export default function PixelHeader({ className = '' }: { className?: string }) 
           const y = Math.floor(i / columns) * cellSize;
           ctx.rect(x + 1, y + 1, cellSize - 1, cellSize - 1);
         }
-        ctx.fillStyle = HEAT_PALETTE[level];
+        ctx.fillStyle = SKY_PALETTE[level];
         ctx.fill();
       }
     };

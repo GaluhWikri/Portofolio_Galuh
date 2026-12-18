@@ -1,16 +1,51 @@
 // Heat-field maths for the pixel header. Kept free of DOM access so the same
 // numbers can drive the canvas, the cursor stamp and the click ripple.
 
+// Ramp for the click ripple / cursor burst (same night-beach tones as the footer).
 export const HEAT_PALETTE = [
-  '#1E1B4B',
-  '#4338CA',
-  '#7C5CFA',
-  '#E5484D',
-  '#FF7A28',
-  '#FFC43C',
+  '#070B1C',
+  '#152656',
+  '#2D588F',
+  '#268C9C',
+  '#5FE0D6',
+  '#FFD27A',
 ] as const;
 
-export type HeatLevel = 0 | 1 | 2 | 3 | 4 | 5;
+// Hero night-sky palette lifted cell-for-cell from the footer pixel field:
+// five dithered sky bands, dim/gold/cyan stars, moon and glow, a meteor, and
+// wave/foam tones for pointer heat. No white anywhere — the sky stays opaque.
+export const SKY_PALETTE = [
+  '#070B1C', // SKY_DEEP
+  '#0D1738', // SKY_MID
+  '#152656', // SKY_HIGH
+  '#1E3A73', // SKY_DUSK
+  '#2D588F', // SKY_HORIZON
+  '#6E8FC9', // STAR_DIM
+  '#FFD27A', // STAR_GOLD
+  '#9BE7FF', // STAR_CYAN
+  '#FFE08A', // MOON
+  '#3A4F86', // MOON_GLOW
+  '#FFE28F', // METEOR
+  '#268C9C', // WAVE_LIGHT
+  '#5FE0D6', // FOAM
+] as const;
+
+/** Palette slots used by stepPixelField; SKY_PALETTE maps them to colours. */
+export const SKY_TONE = {
+  DEEP: 0,
+  MID: 1,
+  HIGH: 2,
+  DUSK: 3,
+  HORIZON: 4,
+  STAR_DIM: 5,
+  STAR_GOLD: 6,
+  STAR_CYAN: 7,
+  MOON: 8,
+  MOON_GLOW: 9,
+  METEOR: 10,
+  WAVE: 11,
+  FOAM: 12,
+} as const;
 
 export function hash(a: number, b: number, c = 0): number {
   const h = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
@@ -36,21 +71,80 @@ export function noise(x: number, y: number): number {
   );
 }
 
-export function fbm(x: number, y: number): number {
+/** 2×2 Bayer ordered-dither thresholds, matching the footer sky blend. */
+const BAYER2 = [2, 0, 1, 3].map((v) => (v + 0.5) / 4);
+
+/** Calm row fractions of the sky where each band boundary sits (same as footer). */
+const SKY_BOUND_SHARES = [0.2, 0.42, 0.64, 0.83] as const;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** Three travelling sine terms bounded to about ±1: the shared wave of the sky boundaries. */
+function skyWave(x: number, time: number, columns: number, phase: number): number {
+  const u = x / Math.max(1, columns);
   return (
-    0.6 * noise(x, y) +
-    0.3 * noise(x * 2.1 + 5, y * 2.1) +
-    0.1 * noise(x * 4.3, y * 4.3 + 9)
+    Math.sin(u * Math.PI * 2 * 1.15 + time * 0.45 + phase) * 0.55 +
+    Math.sin(u * Math.PI * 2 * 2.7 - time * 0.7 + phase * 1.6) * 0.28 +
+    Math.sin(u * Math.PI * 2 * 0.55 + time * 0.25 + phase * 0.7) * 0.22
   );
 }
 
-export function bucketFor(value: number): HeatLevel {
-  if (value < 0.46) return 0;
-  if (value < 0.6) return 1;
-  if (value < 0.7) return 2;
-  if (value < 0.82) return 3;
-  if (value < 0.94) return 4;
-  return 5;
+/** Paint the crescent moon and its dithered glow inside the sky. */
+function paintMoon(
+  bucket: Int8Array,
+  columns: number,
+  rows: number,
+  moon: { x: number; y: number; radius: number },
+  time: number,
+): void {
+  const { x: cx, y: cy, radius: r } = moon;
+  const span = r + 2;
+  const w = span * 2 + 1;
+  const mask = new Uint8Array(w * w);
+  const cutX = r * 0.55;
+  const cutY = -r * 0.15;
+  const cutR = r * 0.85;
+  for (let ly = 0; ly < w; ly++) {
+    const dy = ly - span;
+    for (let lx = 0; lx < w; lx++) {
+      const dx = lx - span;
+      const inDisc = dx * dx + dy * dy <= r * r;
+      const inCut = (dx - cutX) * (dx - cutX) + (dy - cutY) * (dy - cutY) <= cutR * cutR;
+      if (inDisc && !inCut) mask[ly * w + lx] = 1;
+    }
+  }
+  for (let ly = 0; ly < w; ly++) {
+    const y = cy - span + ly;
+    if (y < 0 || y >= rows) continue;
+    for (let lx = 0; lx < w; lx++) {
+      const x = cx - span + lx;
+      if (x < 0 || x >= columns) continue;
+      const idx = y * columns + x;
+      if (mask[ly * w + lx]) {
+        bucket[idx] = SKY_TONE.MOON;
+        continue;
+      }
+      let near = false;
+      for (let dy = -1; dy <= 1 && !near; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = lx + dx;
+          const ny = ly + dy;
+          if (nx < 0 || nx >= w || ny < 0 || ny >= w) continue;
+          if (mask[ny * w + nx]) {
+            near = true;
+            break;
+          }
+        }
+      }
+      if (!near) continue;
+      const d = BAYER2[((y & 1) << 1) | (x & 1)];
+      const glow = 0.5 + 0.22 * Math.sin(time * 1.1 + (x + y) * 0.08);
+      if (d < glow) bucket[idx] = SKY_TONE.MOON_GLOW;
+    }
+  }
 }
 
 export interface PixelField {
@@ -59,7 +153,6 @@ export interface PixelField {
   cellSize: number;
   columns: number;
   rows: number;
-  horizonRow: number;
   heat: Float32Array;
   bucket: Int8Array;
 }
@@ -74,13 +167,18 @@ export function createPixelField(width: number, height: number): PixelField {
     cellSize,
     columns,
     rows,
-    horizonRow: Math.floor(rows * 0.7),
     heat: new Float32Array(columns * rows),
-    bucket: new Int8Array(columns * rows).fill(-1),
+    bucket: new Int8Array(columns * rows).fill(SKY_TONE.DEEP),
   };
 }
 
-/** Recomputes one frame of the field: warm noise, a drifting ridge, gaps and a dithered bottom edge. */
+/**
+ * One frame of the hero sky, ported from the footer pixel field's night band:
+ * five sky tones blended through 2×2 ordered dither with drifting wavy
+ * boundaries, sparse twinkling gold/cyan stars (some with four-point cross),
+ * a pulsing crescent moon, the occasional meteor, and pointer/ripple heat
+ * glowing as wave/foam. Every cell is painted — no white shows through.
+ */
 export function stepPixelField(
   field: PixelField,
   time: number,
@@ -88,45 +186,120 @@ export function stepPixelField(
   density = 1,
   decay = 0.965,
 ): void {
-  const { columns, rows, horizonRow, heat, bucket } = field;
-  bucket.fill(-1);
+  const { columns, rows, heat, bucket } = field;
+  // PixelHeader ticks 0.4/s; this matches the footer's FLOW pace.
+  const t = time * 2.1;
+  const skySoft = Math.max(1, rows * 0.045);
+  const halfSoft = skySoft / 2;
+  const skyAmp = Math.max(0.4, rows * 0.016);
 
+  // ── sky fill: five night tones blended through 2×2 ordered dither ───────────
   for (let x = 0; x < columns; x++) {
-    const across = x / columns;
-    const sky = (noise(x * 0.06, seed * 3 + time * 0.08) - 0.5) * rows * 0.18;
-    const surface = horizonRow + sky;
-    const drip = Math.floor(
-      (Math.max(0, noise(x * 0.17, 3.1 + seed + time * 0.15) - 0.35) * 16 * density +
-        hash(x, 7) * 2),
-    );
+    let prev = 0.5;
+    const b0 = clamp(rows * SKY_BOUND_SHARES[0] + skyWave(x, t, columns, seed) * skyAmp, prev + 1, rows - 0.5);
+    prev = b0;
+    const b1 = clamp(rows * SKY_BOUND_SHARES[1] + skyWave(x, t, columns, seed + 1.7) * skyAmp, prev + 1, rows - 0.5);
+    prev = b1;
+    const b2 = clamp(rows * SKY_BOUND_SHARES[2] + skyWave(x, t, columns, seed + 3.4) * skyAmp, prev + 1, rows - 0.5);
+    prev = b2;
+    const b3 = clamp(rows * SKY_BOUND_SHARES[3] + skyWave(x, t, columns, seed + 5.1) * skyAmp, prev + 1, rows - 0.5);
 
+    const bx = x & 1;
     for (let y = 0; y < rows; y++) {
-      const i = y * columns + x;
-      heat[i] *= decay;
-      const h = heat[i];
+      const yy = y + 0.5;
+      const d = BAYER2[((y & 1) << 1) | bx];
+      let level: number;
+      if (yy < b0 - halfSoft) level = SKY_TONE.DEEP;
+      else if (yy < b0 + halfSoft) {
+        const p = (yy - (b0 - halfSoft)) / skySoft;
+        level = d < p ? SKY_TONE.MID : SKY_TONE.DEEP;
+      } else if (yy < b1 - halfSoft) level = SKY_TONE.MID;
+      else if (yy < b1 + halfSoft) {
+        const p = (yy - (b1 - halfSoft)) / skySoft;
+        level = d < p ? SKY_TONE.HIGH : SKY_TONE.MID;
+      } else if (yy < b2 - halfSoft) level = SKY_TONE.HIGH;
+      else if (yy < b2 + halfSoft) {
+        const p = (yy - (b2 - halfSoft)) / skySoft;
+        level = d < p ? SKY_TONE.DUSK : SKY_TONE.HIGH;
+      } else if (yy < b3 - halfSoft) level = SKY_TONE.DUSK;
+      else if (yy < b3 + halfSoft) {
+        const p = (yy - (b3 - halfSoft)) / skySoft;
+        level = d < p ? SKY_TONE.HORIZON : SKY_TONE.DUSK;
+      } else level = SKY_TONE.HORIZON;
+      bucket[y * columns + x] = level;
+    }
+  }
 
-      if (h < 0.3) {
-        // the field breaks up below its horizon into loose drips
-        if (y >= surface + drip * (0.4 + 0.6 * density)) continue;
-        if (y >= surface && hash(x, y, Math.floor(time * 2) + seed) < ((y - surface) / (drip + 1)) * 0.55) {
-          continue;
+  // ── twinkling stars ─────────────────────────────────────────────────────────
+  const starDensity = 0.024 * density;
+  for (let y = 0; y < rows; y++) {
+    const fade = 1 - 0.35 * ((y + 0.5) / rows);
+    for (let x = 0; x < columns; x++) {
+      const h = hash(x * 1.37 + 7.1, y * 1.91 + 3.3);
+      if (h >= starDensity * fade) continue;
+      const phase = hash(x + 13.7, y + 4.1) * Math.PI * 2;
+      const speed = 0.7 + hash(x + 2.3, y + 9.9) * 1.8;
+      const tw = Math.sin(t * speed + phase);
+      const kind = hash(x + 31.1, y + 17.3);
+      let tone: number;
+      if (tw > 0.18) tone = kind < 0.4 ? SKY_TONE.STAR_CYAN : SKY_TONE.STAR_GOLD;
+      else if (tw > -0.55) tone = SKY_TONE.STAR_DIM;
+      else continue;
+      bucket[y * columns + x] = tone;
+      // a few bright stars sparkle with a four-point cross
+      if (tw > 0.82 && kind > 0.9) {
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= columns || ny < 0 || ny >= rows) continue;
+          bucket[ny * columns + nx] = tone;
         }
       }
-
-      const depth = y / Math.max(1, horizonRow);
-      const base = fbm(x * 0.07 - time * 0.9 + seed, y * 0.11 + x * 0.03);
-      const line = 0.42 + 0.2 * Math.sin(across * 6.2 + time * 0.6 + seed) + 0.08 * Math.sin(across * 17 - time);
-      const ridge = Math.exp(-Math.pow(depth - line, 2) / 0.018);
-      const grain = hash(x, y) - 0.5;
-      const value = 0.1 + 0.5 * base + 0.42 * ridge * density + 0.18 * density + (h < 0.3 ? h : 0) + grain * 0.2;
-
-      if (base + grain * 0.25 < 0.36 + (1 - density) * 0.38 && ridge * density < 0.35 && h < 0.25) {
-        continue;
-      }
-
-      const lifted = h >= 0.3 ? Math.max(value, 0.1 + h + grain * 0.1) : value;
-      bucket[i] = bucketFor(lifted);
     }
+  }
+
+  // ── crescent moon and its glow ──────────────────────────────────────────────
+  if (rows > 6 && columns > 8) {
+    const radius = Math.min(4, Math.max(2, Math.round(rows * 0.13)));
+    paintMoon(bucket, columns, rows, { x: Math.round(columns * 0.78), y: Math.round(rows * 0.34), radius }, t);
+  }
+
+  // ── occasional meteor crossing the night sky ────────────────────────────────
+  const meteorPeriod = 7.5;
+  const meteorLocal = (((t + 3.1) % meteorPeriod) + meteorPeriod) % meteorPeriod;
+  if (meteorLocal < 1.05 && rows > 4) {
+    const cycle = Math.floor((t + 3.1) / meteorPeriod);
+    const p = meteorLocal / 1.05;
+    const startX = hash(cycle * 3.17 + 11.3, 2.7) * columns * 0.7;
+    const startY = hash(cycle * 1.91 + 5.3, 8.3) * rows * 0.32;
+    const dirX = columns * 0.42;
+    const dirY = rows * 0.42;
+    for (let k = 9; k >= 0; k--) {
+      const q = p - k * 0.022;
+      if (q < 0) continue;
+      const x = Math.round(startX + q * dirX);
+      const y = Math.round(startY + q * dirY);
+      if (x < 0 || x >= columns || y < 0 || y >= rows) continue;
+      const idx = y * columns + x;
+      if (k === 0) bucket[idx] = SKY_TONE.METEOR;
+      else if (k < 3) bucket[idx] = SKY_TONE.STAR_GOLD;
+      else if (k < 6) bucket[idx] = SKY_TONE.STAR_CYAN;
+      else bucket[idx] = SKY_TONE.STAR_DIM;
+    }
+  }
+
+  // ── pointer and click heat: glow up through wave → foam → moon ──────────────
+  for (let i = 0; i < columns * rows; i++) {
+    heat[i] *= decay;
+    const h = heat[i];
+    if (h < 0.3) continue;
+    bucket[i] =
+      h > 0.88 ? SKY_TONE.MOON : h > 0.62 ? SKY_TONE.FOAM : h > 0.45 ? SKY_TONE.WAVE : SKY_TONE.HORIZON;
   }
 }
 

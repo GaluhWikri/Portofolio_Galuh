@@ -1,6 +1,6 @@
 import { AsciiRenderer } from "./renderer";
 import { type OceanPalette } from "./palette";
-import { World, type SharkSpec } from "./world";
+import { World, type KoiSpec } from "./world";
 
 const STEP = 1 / 60;
 const MAX_STEPS = 4;
@@ -8,13 +8,13 @@ const MAX_STEPS = 4;
 const RENDER_MS = 1000 / 30;
 
 export interface OceanOptions {
-  /** Which sharks to put in the water; defaults to the landing hero's four classics. */
-  sharks?: SharkSpec[];
+  /** Which koi to put in the water; defaults to the landing hero's four. */
+  koi?: KoiSpec[];
   /** Overrides the area-based fish population. */
   fishCount?: number;
   palette?: OceanPalette;
   /**
-   * Ellipse the sharks steer out of, in fractions of the canvas. Keeps the
+   * Ellipse the koi steer out of, in fractions of the canvas. Keeps the
    * backdrop behind the copy without hiding it from the page.
    */
   clear?: { x: number; y: number; rx: number; ry: number };
@@ -44,7 +44,7 @@ export class OceanEngine {
   private disposed = false;
 
   constructor(private canvas: HTMLCanvasElement, options: OceanOptions = {}) {
-    this.world = new World(options.sharks, options.fishCount, options.clear);
+    this.world = new World(options.koi, options.fishCount, options.clear);
     this.renderer = new AsciiRenderer(canvas, options.palette);
     this.maxDpr = options.maxDpr ?? 1.25;
     this.renderer.setFontFamily(getComputedStyle(canvas).fontFamily);

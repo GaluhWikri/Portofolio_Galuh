@@ -1,34 +1,32 @@
 /**
- * Artificial-life sim for the hero: tiny fish schools and the sharks that hunt them.
+ * Artificial-life sim for the hero: tiny fish schools drifting around koi.
  *
  * Fish: Reynolds boids (separation / alignment / cohesion) in Couzin-style
  * zones, with a blind spot behind each fish. Alarm spreads from fish to fish
  * through the school (a "wave of agitation"), so a whole school bolts even
- * when only its edge can see the shark. Fleeing fish break sideways around the
- * shark's path, which gives the fountain effect seen in real bait balls.
+ * when only its edge can see a koi. Fleeing fish break sideways around the
+ * koi's path, which gives the fountain effect seen in real bait balls.
  *
- * Sharks: Reynolds steering (wander + pursuit + separation) on a
- * follow-the-leader spine. Hunger builds over time and drops when they eat.
- * They prefer fish in sparse spots, since dense schools confuse predators,
- * so stragglers get picked off. Eaten fish come back later as new schools
- * swimming in from the edges, which keeps the population steady.
+ * Koi: four decorative koi lazily circling the page. Each steers with a
+ * wandering orbit, ocean current, soft separation, frame bounds and the
+ * copy-safe ellipse. Their body undulation phase is tied to speed; the
+ * renderer uses the same phase for the body wave and fluttering fins. Fish
+ * give the koi a wide berth.
  */
 import { angleDiff, clamp, current, rand, randInt, TAU } from "./math";
 import { pickSpecies, SPECIES } from "./species";
 
-export const SHARK_NODES = 20;
+export type KoiKind = "kohaku" | "ogon" | "showa" | "tancho";
 
-export type SharkKind = "classic" | "hammerhead" | "zebra" | "tiger" | "greathammer" | "mako" | "thresher" | "nurse";
+/** Which koi to put in the water; size scales body length. */
+export type KoiSpec = { kind: KoiKind; size: number };
 
-/** Which sharks to put in the water; size is relative to the biggest. */
-export type SharkSpec = { kind: SharkKind; size: number };
-
-// The landing hero: four of the same shark at different depths.
-const DEFAULT_SHARKS: SharkSpec[] = [
-  { kind: "classic", size: 1 },
-  { kind: "classic", size: 0.7 },
-  { kind: "classic", size: 0.84 },
-  { kind: "classic", size: 0.77 },
+// The landing hero: four koi with distinct colour patterns and depths.
+const DEFAULT_KOI: KoiSpec[] = [
+  { kind: "kohaku", size: 1 },
+  { kind: "ogon", size: 0.78 },
+  { kind: "showa", size: 0.9 },
+  { kind: "tancho", size: 0.68 },
 ];
 
 export interface Fish {
@@ -39,8 +37,6 @@ export interface Fish {
   species: number;
   /** 0 calm → 1 panicking. Spreads to neighbours. */
   alarm: number;
-  alive: boolean;
-  respawnAt: number;
   /** Tail-beat phase. */
   phase: number;
   /** Smoothed angular velocity (rad/s); hard turns flash silver. */
@@ -51,30 +47,27 @@ export interface Fish {
   millDir: 1 | -1;
 }
 
-export interface Shark {
+export interface Koi {
   id: number;
-  kind: SharkKind;
+  kind: KoiKind;
+  /** Body length in px, nose to tail base (the flowing tail extends past it). */
   length: number;
-  /** Spine positions, snout first: [x0, y0, x1, y1, ...]. */
-  nodes: Float32Array;
+  x: number;
+  y: number;
   heading: number;
   speed: number;
-  /** Tail-beat phase; drives the body wave in the renderer. */
+  /** Undulation phase (rad): drives the body wave and fin flutter. */
   phase: number;
-  /** Smoothed angular velocity (rad/s); the shark banks its fins into turns. */
-  turn: number;
-  hunger: number;
+  /** Slowly drifting steering offset. */
   wander: number;
   orbitDir: 1 | -1;
   orbitRadius: number;
-  target: Fish | null;
-  retargetAt: number;
   /** 0 far / dim → 1 near / bright. */
   depth: number;
 }
 
 export interface WorldEvent {
-  kind: "eat" | "splash";
+  kind: "splash";
   x: number;
   y: number;
 }
@@ -90,7 +83,7 @@ export class World {
   height = 0;
   time = 0;
   fish: Fish[] = [];
-  sharks: Shark[] = [];
+  koi: Koi[] = [];
   events: WorldEvent[] = [];
   pointer = { x: 0, y: 0, active: false };
 
@@ -105,14 +98,13 @@ export class World {
   private bucketHead = new Int32Array(0);
   private bucketCount = new Uint16Array(0);
   private bucketNext = new Int32Array(0);
-  private lastSpawn = 0;
   private tmp = { x: 0, y: 0 };
 
   /** fishCount overrides the area-based population (the sidebar wants a single small school). */
   constructor(
-    private sharkSpecs: SharkSpec[] = DEFAULT_SHARKS,
+    private koiSpecs: KoiSpec[] = DEFAULT_KOI,
     private fishCount?: number,
-    /** Ellipse (fractions of the canvas) the sharks steer out of, so the copy stays readable. */
+    /** Ellipse (fractions of the canvas) the koi steer out of, so the copy stays readable. */
     private clear: { x: number; y: number; rx: number; ry: number } = { x: 0.5, y: 0.5, rx: 0.3, ry: 0.16 },
   ) {}
 
@@ -139,45 +131,36 @@ export class World {
   seed() {
     const { width: W, height: H } = this;
     const minSide = Math.min(W, H);
-    const baseLength = clamp(minSide * 0.44, 170, 430);
-    const sharkCount = this.sharkSpecs.length;
+    const baseLength = clamp(minSide * 0.31, 160, 260);
+    const koiCount = this.koiSpecs.length;
 
-    this.sharks = [];
-    for (let i = 0; i < sharkCount; i++) {
-      const { kind, size } = this.sharkSpecs[i];
+    this.koi = [];
+    for (let i = 0; i < koiCount; i++) {
+      const { kind, size } = this.koiSpecs[i];
       const length = baseLength * size;
-      const orbitRadius = minSide * rand(0.28, 0.4);
-      const a = (i / sharkCount) * TAU + rand(-0.4, 0.4);
+      const orbitRadius = minSide * rand(0.29, 0.41);
+      const a = (i / koiCount) * TAU + rand(-0.35, 0.35);
       const orbitDir: 1 | -1 = i % 2 === 0 ? 1 : -1;
       const x = W / 2 + Math.cos(a) * orbitRadius * (W / minSide) * 0.9;
       const y = H / 2 + Math.sin(a) * orbitRadius;
       const heading = a + (orbitDir * Math.PI) / 2;
-      const nodes = new Float32Array(SHARK_NODES * 2);
-      const seg = length / (SHARK_NODES - 1);
-      for (let n = 0; n < SHARK_NODES; n++) {
-        nodes[n * 2] = x - Math.cos(heading) * seg * n;
-        nodes[n * 2 + 1] = y - Math.sin(heading) * seg * n;
-      }
-      this.sharks.push({
+      this.koi.push({
         id: i + 1,
         kind,
         length,
-        nodes,
+        x,
+        y,
         heading,
-        speed: 30,
+        speed: 32,
         phase: rand(0, TAU),
-        turn: 0,
-        hunger: rand(0.25, 0.75),
         wander: 0,
         orbitDir,
         orbitRadius,
-        target: null,
-        retargetAt: 0,
         depth: size,
       });
     }
-    // Smaller (farther) sharks draw first so the big one swims over them.
-    this.sharks.sort((a, b) => a.length - b.length);
+    // Smaller (farther) koi draw first so the big one swims over them.
+    this.koi.sort((a, b) => a.length - b.length);
 
     const total = this.fishCount ?? clamp(Math.round((W * H) / 4400), 85, 340);
     this.fish = [];
@@ -198,8 +181,6 @@ export class World {
           vy: Math.sin(dir) * sp.cruise,
           species,
           alarm: 0,
-          alive: true,
-          respawnAt: 0,
           phase: rand(0, TAU),
           turn: 0,
           depth: rand(0.55, 1),
@@ -214,7 +195,6 @@ export class World {
     this.events.push({ kind: "splash", x, y });
     const r = 240;
     for (const f of this.fish) {
-      if (!f.alive) continue;
       const dx = f.x - x;
       const dy = f.y - y;
       const d = Math.hypot(dx, dy);
@@ -231,8 +211,7 @@ export class World {
     this.time += dt;
     this.rebuildHash();
     this.stepFish(dt);
-    this.stepSharks(dt);
-    this.respawn();
+    this.stepKoi(dt);
   }
 
   private rebuildHash() {
@@ -252,7 +231,6 @@ export class World {
     }
     for (let i = 0; i < this.fish.length; i++) {
       const f = this.fish[i];
-      if (!f.alive) continue;
       const b = this.bucketOf(f.x, f.y);
       this.bucketNext[i] = this.bucketHead[b];
       this.bucketHead[b] = i;
@@ -268,7 +246,7 @@ export class World {
   }
 
   private stepFish(dt: number) {
-    const { fish, sharks, pointer, width: W, height: H, time } = this;
+    const { fish, koi, pointer, width: W, height: H, time } = this;
     const R = this.perception;
     const R2 = R * R;
     const foreignSep = this.foreignSep;
@@ -283,10 +261,9 @@ export class World {
 
     for (let i = 0; i < fish.length; i++) {
       const f = fish[i];
-      if (!f.alive) continue;
       const sp = SPECIES[f.species];
       // Alarmed fish want more room: the school flashes apart around a
-      // shark and closes back up once the threat fades.
+      // koi and closes back up once the threat fades.
       const spread = 1 + 1.8 * f.alarm;
       const sepX = this.sepX[f.species] * spread;
       const sepY = this.sepY[f.species] * spread;
@@ -367,37 +344,32 @@ export class World {
         }
       }
 
-      // Predators. Distance is measured to the nearest point along the front
-      // half of the shark, so fish also give the flanks a wide berth.
+      // Koi: give the whole moving body a wide berth, and break sideways
+      // around the koi's path so schools part like a fountain.
       let fear = 0;
-      for (const sh of sharks) {
-        const fearR = sh.length * 0.6 + 60;
-        let best = Infinity;
-        let bx = 0;
-        let by = 0;
-        for (let k = 0; k <= 12; k += 3) {
-          const nx = sh.nodes[k * 2];
-          const ny = sh.nodes[k * 2 + 1];
-          const d2 = (f.x - nx) ** 2 + (f.y - ny) ** 2;
-          if (d2 < best) {
-            best = d2;
-            bx = nx;
-            by = ny;
-          }
-        }
-        const d = Math.sqrt(best);
+      for (const ko of koi) {
+        const fearR = ko.length * 0.42 + 64;
+        const dx = f.x - ko.x;
+        const dy = f.y - ko.y;
+        const hx2 = Math.cos(ko.heading);
+        const hy2 = Math.sin(ko.heading);
+        // Nearest point along the koi's spine (nose is +0.5L ahead of centre).
+        const along = clamp(dx * hx2 + dy * hy2, -ko.length * 0.55, ko.length * 0.4);
+        const bx = ko.x + hx2 * along;
+        const by = ko.y + hy2 * along;
+        const ox = f.x - bx;
+        const oy = f.y - by;
+        const d = Math.hypot(ox, oy);
         if (d >= fearR || d < 1e-3) continue;
         let w = 1 - d / fearR;
         w *= w;
-        const awayX = (f.x - bx) / d;
-        const awayY = (f.y - by) / d;
-        // Fountain effect: break to whichever side of the shark's path you're on.
-        const shx = Math.cos(sh.heading);
-        const shy = Math.sin(sh.heading);
-        const side = shx * (f.y - sh.nodes[1]) - shy * (f.x - sh.nodes[0]) >= 0 ? 1 : -1;
-        ax += (awayX * 0.7 - shy * side * 0.9) * FISH_FLEE_K * w;
-        ay += (awayY * 0.7 + shx * side * 0.9) * FISH_FLEE_K * w;
-        fear = Math.max(fear, Math.sqrt(w));
+        const awayX = ox / d;
+        const awayY = oy / d;
+        const side = hx2 * dy - hy2 * dx >= 0 ? 1 : -1;
+        const push = FISH_FLEE_K * w * 0.72;
+        ax += (awayX * 0.7 - hy2 * side * 0.7) * push;
+        ay += (awayY * 0.7 + hx2 * side * 0.7) * push;
+        fear = Math.max(fear, Math.sqrt(w) * 0.85);
       }
 
       if (pointer.active) {
@@ -458,209 +430,81 @@ export class World {
     }
   }
 
-  private stepSharks(dt: number) {
-    const { sharks, width: W, height: H, time } = this;
+  private stepKoi(dt: number) {
+    const { koi, width: W, height: H, time } = this;
     const minSide = Math.min(W, H);
     const cxW = W / 2;
     const cyW = H / 2;
+    const cur = this.tmp;
 
-    for (const sh of sharks) {
-      const L = sh.length;
-      const nodes = sh.nodes;
-      const hx = nodes[0];
-      const hy = nodes[1];
+    for (const ko of koi) {
+      const L = ko.length;
+      // Slow wander layered over the orbit, so no two laps trace the same path.
+      ko.wander = clamp(ko.wander + (Math.random() - 0.5) * dt * 1.6, -0.95, 0.95);
 
-      sh.hunger = Math.min(1, sh.hunger + dt * 0.03);
+      // Lazy circuit around the centre of the sheet.
+      const rx = (ko.x - cxW) / (W / minSide);
+      const ry = ko.y - cyW;
+      const r = Math.hypot(rx, ry) || 1;
+      const radius = ko.orbitRadius * (1 + 0.16 * Math.sin(time * 0.06 + ko.id * 1.3));
+      const radial = clamp((radius - r) / radius, -1, 1);
+      let dx = (-ry / r) * ko.orbitDir * 0.7 + (rx / r) * radial * 0.95;
+      let dy = (rx / r) * ko.orbitDir * 0.7 + (ry / r) * radial * 0.95;
+      dx += Math.cos(ko.heading + ko.wander) * 0.5;
+      dy += Math.sin(ko.heading + ko.wander) * 0.5;
 
-      // Momentum.
-      let dx = Math.cos(sh.heading);
-      let dy = Math.sin(sh.heading);
+      // The ocean current carries them a little too.
+      current(ko.x, ko.y, time, cur);
+      dx += cur.x * 0.035;
+      dy += cur.y * 0.035;
 
-      // Wander: a slowly drifting offset on a circle ahead of the snout.
-      sh.wander = clamp(sh.wander + (Math.random() - 0.5) * dt * 3.2, -1.1, 1.1);
-      dx += Math.cos(sh.heading + sh.wander) * 0.45;
-      dy += Math.sin(sh.heading + sh.wander) * 0.45;
-
-      // Hunt.
-      if (time >= sh.retargetAt) {
-        sh.target = this.findPrey(sh);
-        sh.retargetAt = time + 0.45;
-      }
-      const t = sh.target;
-      let hunting = false;
-      let closing = 0;
-      if (t && t.alive && sh.hunger > 0.3) {
-        // Pursuit: aim at where the fish is about to be.
-        const tx = t.x + t.vx * 0.35 - hx;
-        const ty = t.y + t.vy * 0.35 - hy;
-        const d = Math.hypot(tx, ty) || 1;
-        const w = 1.4 + 2.6 * sh.hunger;
-        dx += (tx / d) * w;
-        dy += (ty / d) * w;
-        hunting = true;
-        closing = clamp(1 - d / (L * 0.9), 0, 1);
-      } else {
-        // Patrol: a lazy circuit around the headline.
-        const rx = (hx - cxW) / (W / minSide);
-        const ry = hy - cyW;
-        const r = Math.hypot(rx, ry) || 1;
-        const radius = sh.orbitRadius * (1 + 0.15 * Math.sin(time * 0.05 + sh.id));
-        const radial = clamp((radius - r) / radius, -1, 1);
-        dx += ((-ry / r) * sh.orbitDir + (rx / r) * radial * 0.9) * 0.55;
-        dy += ((rx / r) * sh.orbitDir + (ry / r) * radial * 0.9) * 0.55;
-      }
-
-      // Give other sharks room.
-      for (const other of sharks) {
-        if (other === sh) continue;
-        for (let k = 0; k < SHARK_NODES; k += 4) {
-          const ox = hx - other.nodes[k * 2];
-          const oy = hy - other.nodes[k * 2 + 1];
-          const d = Math.hypot(ox, oy);
-          const range = (L + other.length) * 0.45;
-          if (d < range && d > 1e-3) {
-            const w = (1 - d / range) * 3;
-            dx += (ox / d) * w;
-            dy += (oy / d) * w;
-          }
+      // Give other koi room: bodies are long, so keep nose-to-nose distance.
+      for (const other of koi) {
+        if (other === ko) continue;
+        const ox = ko.x - other.x;
+        const oy = ko.y - other.y;
+        const d = Math.hypot(ox, oy) || 1e-3;
+        const range = (L + other.length) * 0.72;
+        if (d < range) {
+          const w = (1 - d / range) * 3;
+          dx += (ox / d) * w;
+          dy += (oy / d) * w;
         }
       }
 
-      // Keep the copy clear: a soft elliptical no-swim zone.
+      // Keep the copy clear: the ellipse plus room for the body length.
       const clear = this.clear;
-      const ex = (hx - W * clear.x) / (W * clear.rx);
-      const ey = (hy - H * clear.y) / (H * clear.ry);
+      const ex = (ko.x - W * clear.x) / (W * clear.rx + L * 0.45);
+      const ey = (ko.y - H * clear.y) / (H * clear.ry + L * 0.45);
       const e2 = ex * ex + ey * ey;
       if (e2 < 1) {
         const e = Math.sqrt(e2) || 1e-3;
-        const w = (1 - e) * (hunting ? 1.6 : 3.4);
+        const w = (1 - e) * 3.4;
         dx += (ex / e) * w;
         dy += (ey / e) * w;
       }
 
-      // Turn back once the snout leaves the frame, so bodies dip off-screen
-      // now and then but the sharks never wander away for good.
-      const over = Math.max(-hx, hx - W, -hy, hy - H);
-      if (over > -L * 0.05) {
-        const w = clamp((over + L * 0.05) / (L * 0.35), 0, 1) * 3.5;
-        const toX = cxW - hx;
-        const toY = cyW - hy;
-        const d = Math.hypot(toX, toY) || 1;
-        dx += (toX / d) * w;
-        dy += (toY / d) * w;
-      }
+      // Soft frame bounds, so koi dip off-screen now and then but never leave.
+      const m = L * 0.4 + 42;
+      if (ko.x < m) dx += ((m - ko.x) / m) * 4.2;
+      else if (ko.x > W - m) dx -= ((ko.x - (W - m)) / m) * 4.2;
+      if (ko.y < m) dy += ((m - ko.y) / m) * 4.2;
+      else if (ko.y > H - m) dy -= ((ko.y - (H - m)) / m) * 4.2;
 
       const desired = Math.atan2(dy, dx);
-      // Sharks can't pivot on the spot: the turning circle grows with speed.
-      const agility = Math.min(hunting ? 1.7 + closing : 0.8, sh.speed / (L * 0.22));
-      const maxTurn = agility * dt;
-      const turned = clamp(angleDiff(sh.heading, desired), -maxTurn, maxTurn);
-      sh.heading += turned;
-      sh.turn += (turned / dt - sh.turn) * Math.min(1, dt * 3);
+      // Koi turn smoothly; the turning radius grows with body length.
+      const maxTurn = Math.min(1.35, 55 / L + 0.35) * dt;
+      const turned = clamp(angleDiff(ko.heading, desired), -maxTurn, maxTurn);
+      ko.heading += turned;
 
-      const cruise = 30 + L * 0.04;
-      const targetSpeed = hunting ? cruise * (1.45 + closing * 1.5) : cruise;
-      sh.speed += (targetSpeed - sh.speed) * Math.min(1, dt * 1.1);
-      sh.phase += dt * (2 + sh.speed / 24);
+      // Cruising speed with a gentle surge on each tail beat.
+      const surge = 1 + 0.12 * Math.sin(ko.phase * 0.5);
+      const cruise = (30 + L * 0.055) * surge;
+      ko.speed += (cruise - ko.speed) * Math.min(1, dt * 1.3);
+      ko.phase += dt * (2.1 + ko.speed / 38);
 
-      nodes[0] += Math.cos(sh.heading) * sh.speed * dt;
-      nodes[1] += Math.sin(sh.heading) * sh.speed * dt;
-
-      // Follow-the-leader spine, with a stiffness limit per joint so the
-      // body bends into a C at most and never folds back on itself.
-      const seg = L / (SHARK_NODES - 1);
-      const maxBend = 0.16;
-      let prevAngle = sh.heading + Math.PI;
-      for (let k = 1; k < SHARK_NODES; k++) {
-        const px = nodes[(k - 1) * 2];
-        const py = nodes[(k - 1) * 2 + 1];
-        let angle = Math.atan2(nodes[k * 2 + 1] - py, nodes[k * 2] - px);
-        angle = prevAngle + clamp(angleDiff(prevAngle, angle), -maxBend, maxBend);
-        nodes[k * 2] = px + Math.cos(angle) * seg;
-        nodes[k * 2 + 1] = py + Math.sin(angle) * seg;
-        prevAngle = angle;
-      }
-
-      // Feed.
-      if (sh.hunger > 0.15) {
-        const mouthR = L * 0.05 + 8;
-        const mx = nodes[0];
-        const my = nodes[1];
-        for (const f of this.fish) {
-          if (!f.alive) continue;
-          if ((f.x - mx) ** 2 + (f.y - my) ** 2 < mouthR * mouthR) {
-            f.alive = false;
-            f.respawnAt = time + rand(3, 8);
-            sh.hunger = Math.max(0, sh.hunger - 0.16);
-            this.events.push({ kind: "eat", x: f.x, y: f.y });
-          }
-        }
-      }
-    }
-  }
-
-  /**
-   * Pick prey in the shark's forward cone, preferring close fish in sparse
-   * buckets (stragglers) over fish buried in a dense school.
-   */
-  private findPrey(sh: Shark): Fish | null {
-    const range = sh.length * 0.9 + 160;
-    const hx = sh.nodes[0];
-    const hy = sh.nodes[1];
-    const fx = Math.cos(sh.heading);
-    const fy = Math.sin(sh.heading);
-    let best: Fish | null = null;
-    let bestScore = Infinity;
-    let currentScore = Infinity;
-
-    for (const f of this.fish) {
-      if (!f.alive) continue;
-      const dx = f.x - hx;
-      const dy = f.y - hy;
-      const d = Math.hypot(dx, dy);
-      if (d > range || d < 1e-3) continue;
-      const cos = (dx * fx + dy * fy) / d;
-      if (cos < 0.2) continue;
-      const crowd = this.bucketCount[this.bucketOf(f.x, f.y)];
-      const score = d * (1 + (1 - cos) * 0.8) * (1 + crowd * 0.07);
-      if (score < bestScore) {
-        bestScore = score;
-        best = f;
-      }
-      if (f === sh.target) currentScore = score;
-    }
-    // Stick with the current target unless something is clearly better.
-    if (sh.target && currentScore < bestScore * 1.3) return sh.target;
-    return best;
-  }
-
-  private respawn() {
-    const { time, width: W, height: H } = this;
-    const due: Fish[] = [];
-    for (const f of this.fish) if (!f.alive && f.respawnAt <= time) due.push(f);
-    if (due.length === 0) return;
-    if (due.length < 6 && time - this.lastSpawn < 9) return;
-    this.lastSpawn = time;
-
-    // A new school swims in from a random edge.
-    const side = randInt(0, 3);
-    const along = rand(0.15, 0.85);
-    const x = side === 0 ? -20 : side === 1 ? W + 20 : along * W;
-    const y = side === 2 ? -20 : side === 3 ? H + 20 : along * H;
-    const inward = Math.atan2(H / 2 - y, W / 2 - x) + rand(-0.5, 0.5);
-    const species = pickSpecies();
-    const sp = SPECIES[species];
-    const millDir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-    for (const f of due.slice(0, sp.schoolSize[1])) {
-      f.alive = true;
-      f.species = species;
-      f.alarm = 0;
-      f.turn = 0;
-      f.millDir = millDir;
-      f.x = x + rand(-1, 1) * this.perception;
-      f.y = y + rand(-1, 1) * this.perception;
-      f.vx = Math.cos(inward) * sp.cruise * 1.4;
-      f.vy = Math.sin(inward) * sp.cruise * 1.4;
+      ko.x += Math.cos(ko.heading) * ko.speed * dt;
+      ko.y += Math.sin(ko.heading) * ko.speed * dt;
     }
   }
 }
