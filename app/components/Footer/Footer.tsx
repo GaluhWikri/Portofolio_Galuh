@@ -51,11 +51,7 @@ const Footer = ({ email, location, phone, socials }: FooterProps) => {
 
     return (
         <footer className="footer">
-            <h2 className="footer-headline">
-                HIRE ME TO UNLOCK <br />MY FULL POTENTIAL<span className="footer-headline-dot">_</span>
-            </h2>
-
-            {/* Contact details, stacked cleanly under the headline */}
+            {/* Contact details, stacked cleanly in the footer card */}
             <address className="footer-info">
                 <span className="footer-info-item">
                     <HiOutlineLocationMarker className="footer-info-icon" size={16} aria-hidden="true" />
@@ -109,8 +105,6 @@ const Footer = ({ email, location, phone, socials }: FooterProps) => {
                     ))}
                 </nav>
             </div>
-
-            <p className="footer-copy">© {new Date().getFullYear()} Galuh Wikri. All rights reserved.</p>
 
             <FooterLava glyph={hovered} />
         </footer>

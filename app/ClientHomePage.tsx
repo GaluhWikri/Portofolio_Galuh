@@ -812,6 +812,11 @@ export default function ClientHomePage({ data }: { data: any }) {
                                 transition={{ duration: 0.6 }}
                                 className="w-full"
                             >
+                                {/* Standalone headline box, separated from the footer card */}
+                                <h2 className="contact-headline">
+                                    HIRE ME TO UNLOCK <br />MY FULL POTENTIAL<span className="contact-headline-dot">_</span>
+                                </h2>
+
                                 {/* Content Grid: message form on the left, closing footer box on the right */}
                                 <div className="contact-grid">
                                     {/* Left Column - Send Message Form */}
@@ -923,9 +928,11 @@ export default function ClientHomePage({ data }: { data: any }) {
                                         </div>
                                     </div>
 
-                                    {/* Right Column - Footer: headline, contact links and lava strip */}
+                                    {/* Right Column - Footer: contact links and lava strip */}
                                     <Footer email={contact.email} location={contact.location} phone={contact.phone} socials={socials} />
                                 </div>
+
+                                <p className="contact-copy">© {new Date().getFullYear()} Galuh Wikri. All rights reserved.</p>
                             </motion.div>
                         </section>
 
