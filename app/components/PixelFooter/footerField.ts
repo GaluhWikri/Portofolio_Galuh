@@ -5,8 +5,9 @@
 // wordmark, a crescent moon, twinkling stars and the odd meteor live; a rolling sea beneath it
 // with wave crests, moon glints and foam washing over a sandy beach at the bottom. Every layer
 // animates: sky bands drift, stars twinkle, meteors cross, waves roll shoreward, the tide
-// washes in and out and sand glints sparkle. The palette has no white: stars are gold/cyan,
-// the wordmark is moon-gold, foam is aqua and grid lines are dark navy.
+// washes in and out and sand glints sparkle. The sky palette has no white: stars are gold/cyan,
+// foam is aqua and grid lines are dark navy. The GALUH wordmark carries the white-on-sunset
+// fill of the site's pixel name art, drawn in the same cells so it stays part of the sheet.
 
 import { hash, noise } from '../PixelHeader/pixelField';
 
@@ -33,8 +34,9 @@ export const TONE = {
   STAR_CYAN: 16,
   MOON: 17,
   MOON_GLOW: 18,
-  WORD: 19,
+  WORD_WHITE: 19,
   METEOR: 20,
+  WORD_ACCENT: 21,
 } as const;
 
 /** where a block of lit cells stands, in cells */
@@ -173,7 +175,11 @@ function bandLayout(columns: number, rows: number): Layout {
     ),
   );
   const wordH = WORD_ROWS * scale;
-  const wordTop = marginY + Math.max(0, Math.floor((horizon * 0.6 - marginY - wordH) / 2));
+  const wordDrop = Math.max(2, Math.round(rows * 0.12));
+  const wordTop = Math.min(
+    horizon - wordH - 1,
+    marginY + Math.max(0, Math.floor((horizon * 0.6 - marginY - wordH) / 2)) + wordDrop,
+  );
   const icon = Math.max(4, Math.min(provisionalIcon, horizon - 6, rows - 4));
   const lane = Math.max(icon, Math.round(icon * ICON_LANE));
   const laneLeft = Math.max(inset, columns - inset - lane);
@@ -671,10 +677,52 @@ export function stepFooterField(
 
   // ── wordmark on top of the night sky ────────────────────────────────────────
   if (word) {
+    const wordW = Math.max(1, word.right - word.left + 1);
+    const wordH = Math.max(1, word.bottom - word.top + 1);
     for (const [x, y] of word.cells) {
       if (x < 0 || x >= columns || y < 0 || y >= rows) continue;
       if (y >= horizonRow) continue;
-      bucket[y * columns + x] = TONE.WORD;
+      const nx = (x - word.left + 0.5) / wordW;
+      const ny = (y - word.top + 0.5) / wordH;
+      // Drifting wave boundaries: white crown, sunset strip, sea-blue foot — the same
+      // white-on-sunset pixel fill as the big name banner, kept inside the night field.
+      const warmStart =
+        0.46 + 0.05 * Math.sin(nx * 8 + time * 1.1) + 0.025 * Math.sin(nx * 21 - time * 0.7);
+      const seaStart =
+        0.68 + 0.055 * Math.sin(nx * 6.5 - time * 0.9) + 0.03 * Math.sin(nx * 17 + time * 1.3);
+      const b1 = clamp(warmStart, 0.2, 0.72);
+      const b2 = clamp(seaStart, b1 + 0.08, 0.96);
+      let tone: number;
+      if (ny < b1) {
+        tone = TONE.WORD_WHITE;
+      } else if (ny < b2) {
+        // sunset band: cream pixels melting through sun-gold, sand-orange and accent red
+        const grain = hash(x * 1.37 + 3.1, y * 2.11 + 7.3);
+        const drift = 0.5 + 0.5 * Math.sin(x * 0.4 + y * 0.5 - time * 1.5);
+        const v = grain * 0.65 + drift * 0.35;
+        if (v < 0.16) tone = TONE.WORD_WHITE;
+        else if (v < 0.42) tone = TONE.STAR_GOLD;
+        else if (v < 0.62) tone = TONE.SAND_LIGHT;
+        else if (v < 0.82) tone = TONE.STAR_GOLD;
+        else tone = TONE.WORD_ACCENT;
+      } else {
+        // sea band: travelling swell, foam glints at the foot and twinkling sun sparks
+        const depth = clamp((ny - b2) / Math.max(0.01, 1 - b2), 0, 1);
+        const swell =
+          Math.sin(nx * 13 + ny * 8 + time * 1.1) +
+          Math.sin(nx * 7 - ny * 12 - time * 0.8) +
+          0.6 * Math.sin(nx * 23 + time * 0.6);
+        const grain = hash(x * 1.71 + 5.3, y * 1.93 + 9.1);
+        const foam = depth > 0.72 ? Math.sin(nx * 22 + ny * 6 + time * 1.7) : -1;
+        const twinkle = Math.sin(time * 2.2 + grain * Math.PI * 2);
+        if (grain > 0.965 && twinkle > 0.45) tone = TONE.STAR_GOLD;
+        else if (foam > 0.8 && grain > 0.25) tone = grain > 0.55 ? TONE.WORD_WHITE : TONE.FOAM;
+        else if (swell > 1.0) tone = grain > 0.55 ? TONE.STAR_CYAN : TONE.FOAM;
+        else if (swell > 0.1) tone = TONE.FOAM;
+        else if (swell > -0.9) tone = grain > 0.75 ? TONE.STAR_CYAN : TONE.WAVE_LIGHT;
+        else tone = TONE.WAVE_LIGHT;
+      }
+      bucket[y * columns + x] = tone;
     }
   }
 }

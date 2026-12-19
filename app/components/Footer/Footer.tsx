@@ -106,6 +106,8 @@ const Footer = ({ email, location, phone, socials }: FooterProps) => {
                 </nav>
             </div>
 
+            <p className="footer-copy">© {new Date().getFullYear()} Galuh Wikri.</p>
+
             <FooterLava glyph={hovered} />
         </footer>
     );

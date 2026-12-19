@@ -47,8 +47,9 @@ const PALETTE: readonly [number, number, number][] = [
   [155, 231, 255], // STAR_CYAN
   [255, 224, 138], // MOON
   [58, 79, 134], // MOON_GLOW
-  [255, 209, 102], // WORD
+  [255, 255, 255], // WORD_WHITE
   [255, 226, 143], // METEOR
+  [229, 72, 77], // WORD_ACCENT
 ];
 
 /** dark navy outline punched around a hovered emblem: keeps it legible without white */

@@ -2062,13 +2062,12 @@ a.footer-info-link:focus-visible .footer-info-icon {
   transform: scale(1.1);
 }
 
-.contact-copy {
-  margin: clamp(1rem, 2vw, 1.5rem) 0 0;
-  padding-top: 0.9rem;
+.footer-copy {
+  margin: 0;
+  padding-top: 0.7rem;
   border-top: 1px solid var(--color-gray-200);
   font-size: 0.82rem;
   color: var(--color-gray-500);
-  text-align: center;
 }
 
 /* Night-shore strip: the footer's closing edge, bleeding to the card's inner edges so the

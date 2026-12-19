@@ -931,8 +931,6 @@ export default function ClientHomePage({ data }: { data: any }) {
                                     {/* Right Column - Footer: contact links and lava strip */}
                                     <Footer email={contact.email} location={contact.location} phone={contact.phone} socials={socials} />
                                 </div>
-
-                                <p className="contact-copy">© {new Date().getFullYear()} Galuh Wikri. All rights reserved.</p>
                             </motion.div>
                         </section>
 
